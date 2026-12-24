@@ -1,0 +1,144 @@
+{
+  "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+  "source": "https://github.com/ccch1mneyyy/dsh-Go",
+  "archives": {
+    "dsh-go-v2.3.3-3853": {
+      "filename": "dsh-go-v2.3.3-3853.zip",
+      "sha256": "34f206032271c56c54c8a25746180483fd114e847f1782cc1068a0cd09481417",
+      "bytes": 51315,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "2c59b489f414acf7f86a70a62334e293af8a95a8",
+      "entries": [
+        "3853"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "alternatives/3853-after-4031.patch",
+        "manifest.json",
+        "patches/3853.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-3936": {
+      "filename": "dsh-go-v2.3.3-3936.zip",
+      "sha256": "4bf4cff99613cff6080ceb006ed796848b6c17768bdbeb78b570e113002048b4",
+      "bytes": 50503,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "70596f3862c4af2a26599c0f91b5a46a8ab0073e",
+      "entries": [
+        "3936"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/3936.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-4030": {
+      "filename": "dsh-go-v2.3.3-4030.zip",
+      "sha256": "f562da68f37ca1e903f01708d6f80d45a839fccc0337d045f268e4ca3a27e958",
+      "bytes": 52715,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "f9fdf8a99fabf5e3016dfc443c05af09b70f1366",
+      "entries": [
+        "4030"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/4030.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-4103": {
+      "filename": "dsh-go-v2.3.3-4103.zip",
+      "sha256": "c31ac25a0a7ccac4e6572403c50dbcff4dbd5761a49a086a86a95809530305c7",
+      "bytes": 47978,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "bb590b706dfc3be4cb08fe6a6f6e3ce254cca1b0",
+      "entries": [
+        "4103"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/4103.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-4298": {
+      "filename": "dsh-go-v2.3.3-4298.zip",
+      "sha256": "78f17f78d6644cd25180b1129a3aea2e1b930d18b4078090b4e6cc907f36b68b",
+      "bytes": 49003,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "55cab6c9c74bf96a6ae4c262f857651523b8712a",
+      "entries": [
+        "4298"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/4298.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-686": {
+      "filename": "dsh-go-v2.3.3-686.zip",
+      "sha256": "357ade32c9de9ba2fc908ce81004ceb84822733b5165494b34f0865d94af7265",
+      "bytes": 51515,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "6995af0b76a8ad591a524077e29da0fa6a26f0b3",
+      "entries": [
+        "686"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/686.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-wave5": {
+      "filename": "dsh-go-v2.3.3-wave5.zip",
+      "sha256": "29c09c07c48732a82e82f5e4976050ab8c443d8fb0c5db21cc45c01c28a62f17",
+      "bytes": 71928,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "b5aa690a9d8411f03d2092674ba3749c87260328",
+      "entries": [
+        "3853",
+        "3936",
+        "4030",
+        "4103",
+        "4298",
+        "686"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "alternatives/3853-after-4031.patch",
+        "manifest.json",
+        "patches/3853.patch",
+        "patches/3936.patch",
+        "patches/4030.patch",
+        "patches/4103.patch",
+        "patches/4298.patch",
+        "patches/686.patch"
+      ]
+    }
+  }
+}
