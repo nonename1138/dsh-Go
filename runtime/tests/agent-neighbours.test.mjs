@@ -662,3 +662,34 @@ test('at random, over a line that comes and goes: nothing stays in idle hands, a
   }
   t.diagnostic(JSON.stringify(total));
 });
+
+test('a lost remote each seat stays independently unanswered; another seat cannot claim its output', async t => {
+  let resume, started, closeAttempt;
+  const pending = new Promise(resolve => { resume = resolve; });
+  const began = new Promise(resolve => { started = resolve; });
+  const prompts = [];
+  const s = await two(t, async ({host, text, call}) => {
+    if (host === 'desk') { started(); await pending; return 'PASS'; }
+    if (text.includes('Put them together')) {
+      prompts.push(text);
+      const lost = [...s.home.room(id).board().values()].find(t => t.for === 'codex');
+      await assert.rejects(call('work', {take: lost.id}), /for codex/);
+      closeAttempt = true;
+      return 'Only the available view';
+    }
+    await call('work', {done: 'Home evidence'}); return 'PASS';
+  }, [['claude'], ['codex']]);
+  const remote = s.home.rooms.others.agents()[0].id;
+  const id = await s.home.rooms.open({agents: ['claude', remote], cwd: '/work', each: true, text:'Independent check'});
+  try {
+    await began;
+    await until(() => [...s.home.room(id).board().values()].some(t => t.for === 'codex' && t.state === 'doing'));
+    s.cut[1]();
+    await until(() => !s.home.rooms.others.reaches(s.desk.rooms.self));
+    s.home.rooms.hostLost(s.desk.rooms.self, 'synthetic link loss');
+    await until(() => closeAttempt || [...s.home.room(id).board().values()].some(t => t.for === 'codex' && t.state === 'done'));
+    const lost = [...s.home.room(id).board().values()].find(t => t.for === 'codex');
+    assert.deepEqual([lost.state, lost.result ?? null, lost.why], ['open', null, 'synthetic link loss']);
+    assert.equal(prompts.length,1); assert.equal(closeAttempt,true);
+  } finally { resume(); }
+});

@@ -273,7 +273,7 @@ test('what everybody lets go by is given to one of them, once; after that it wai
 test('all answer the same on their own, then the first puts it together; who cannot is no hindrance', async t => {
   let sum;
   const s = await stage(t, ['a', 'b', 'c'], async ({ agent, text, call }) => {
-    if (/has an answer of their own/.test(text)) { sum = text; return 'We agree.'; }
+    if (/Put them together/.test(text)) { sum = text; return 'We agree.'; }
     if (agent === 'c') throw new Error('out of credit');
     assert.match(text, /each on their own/); assert.match(text, /\n  is this safe\?/);
     await tick(); await tick();
@@ -282,7 +282,9 @@ test('all answer the same on their own, then the first puts it together; who can
     return 'PASS';
   });
   const id = await s.rooms.open({ agents: ['a', 'b', 'c'], cwd: '/work', each: true, text: 'is this safe?' }); await s.settle();
-  assert.match(sum, /## A\na says yes\nbecause\n\n## B\nb says yes\nbecause\n\n## C\nout of credit/);
+  assert.match(sum, /No answer from: C\./);
+  assert.match(sum, /## A\na says yes\nbecause\n\n## B\nb says yes\nbecause/);
+  assert.doesNotMatch(sum, /## C\nout of credit/);
   assert.deepEqual(s.said(id), ['you: is this safe?', 'a: We agree.']);
   assert.deepEqual([...s.sessions.values()].map(each => each.turns), [2, 1, 1]);
 });
@@ -1428,4 +1430,74 @@ test('room-seat-rename updates and clears seat names without resetting live sess
   assert.deepEqual(lastSay.to, ['a'], 'say() resolved @mention to exact seat id');
   assert.ok(heardTotal('a/') > heardBeforeA, 'multi-word @mention woke Code Reviewer');
   assert.equal(heardTotal('c/'), heardBeforeC, 'shorter prefix seat "Code" on same host was NOT woken');
+});
+
+test('an each task that failed is not an answer, still allows partial review, and can be retried', async t => {
+  let retry = false;
+  const reviews = [];
+  const s = await stage(t, ['a', 'b'], async ({agent, text, call}) => {
+    if (text.includes('Put them together')) { reviews.push(text); return 'Summary'; }
+    if (agent === 'b' && !retry) throw new Error('synthetic 429');
+    await call('work', {done: agent + ' evidence'}); return 'PASS';
+  });
+  const id = await s.rooms.open({agents:['a','b'], cwd:'/work', each:true, text:'independent views'});
+  await s.settle();
+  const latest = () => [...s.room(id).board().values()].find(task => task.for === 'b');
+  assert.deepEqual([latest().state, latest().result ?? null, latest().why], ['open', null, 'synthetic 429']);
+  assert.equal(reviews.length, 1); assert.match(reviews[0], /a evidence/i);
+  assert.doesNotMatch(reviews[0].split('Put them together')[0], /synthetic 429|everybody.*has an answer/i);
+  assert.deepEqual(s.room(id).all().filter(r=>r.finished).map(r=>r.finished),[1]);
+  assert.equal([...s.sessions.values()].find(v=>v.agent==='b').turns, 1, 'no automatic retry');
+  retry=true; await s.rooms.assign({room:id, task:latest().id, to:'b'}); await s.settle();
+  assert.deepEqual([latest().state, latest().result], ['done', 'b evidence']);
+  assert.equal(reviews.length,2); assert.match(reviews[1],/Everybody.*has an answer/);
+  assert.deepEqual(s.room(id).all().filter(r=>r.finished).map(r=>r.finished),[1,2]);
+});
+
+test('no result and no automatic reviewer when every each member fails', async t => {
+  const s = await stage(t, ['a','b'], async () => { throw new Error('synthetic unavailable'); });
+  const id=await s.rooms.open({agents:['a','b'],cwd:'/work',each:true,text:'independent views'});
+  await s.settle();
+  assert.equal([...s.room(id).board().values()].filter(v=>v.state==='open' && v.why && !v.result).length,2);
+  assert.equal(s.room(id).all().filter(r=>r.finished).length,0);
+  assert.deepEqual([...s.sessions.values()].map(s=>s.turns),[1,1]);
+});
+
+test('removing an active each member does not turn removal into its answer', async t => {
+  let resume; const pending=new Promise(resolve=>{resume=resolve;});
+  t.after(()=>resume());
+  const s=await stage(t,['a','b'],async ({agent,text,call})=>{
+    if(text.includes('Put them together')) return 'partial';
+    if(agent==='b') { await pending; return 'PASS'; }
+    await call('work',{done:'A evidence'}); return 'PASS';
+  });
+  const id=await s.rooms.open({agents:['a','b'],cwd:'/work',each:true,text:'which view?'});
+  await until(()=>[...s.sessions.values()].find(s=>s.agent==='b')?.busy);
+  await s.rooms.removeSeat({room:id,seat:'b'});resume();await s.settle();
+  const task=[...s.room(id).board().values()].find(t=>t.for==='b');
+  assert.deepEqual([task.state,task.result??null,task.why],['open',null,'member removed']);
+});
+
+test('retry while a partial review is running does not publish its obsolete conclusion', async t => {
+  let retry = false, finishPartial, partialBegan;
+  const oldReview = new Promise(resolve => { finishPartial = resolve; });
+  const began = new Promise(resolve => { partialBegan = resolve; });
+  const s = await stage(t, ['a', 'b'], async ({agent, text, call}) => {
+    if (text.startsWith('These are the available answers')) {
+      partialBegan(); await oldReview; return 'Obsolete partial conclusion';
+    }
+    if (text.startsWith('Everybody in')) return 'Both views available';
+    if (agent === 'b' && !retry) throw new Error('synthetic 429');
+    await call('work', {done: agent + ' evidence'}); return 'PASS';
+  });
+  const id=await s.rooms.open({agents:['a','b'],cwd:'/work',each:true,text:'Independent views'});
+  try {
+    await began;
+    const target=[...s.room(id).board().values()].find(v=>v.for==='b');
+    retry=true;await s.rooms.assign({room:id,task:target.id,to:'b'});
+    await until(()=>s.room(id).board().get(target.id)?.state==='done');
+  } finally { finishPartial(); }
+  await s.settle();
+  assert.ok(!s.said(id).some(text=>text.includes('Obsolete partial conclusion')));
+  assert.ok(s.said(id).some(text=>text.includes('Both views available')));
 });

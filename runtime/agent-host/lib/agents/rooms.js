@@ -39,6 +39,10 @@ const KEEP_ROOMS = 30 * 24 * 3600_000;
 const JOIN_WAIT_MS = 5_000;
 const MAX_SEATS = 16;
 const YOU = 'you';
+const releasedTask = why => ({ state: 'open', who: null, why, question: null, options: [], answer: null });
+// An independent answer cannot be supplied by a different member. It may
+// still be assigned again by the person, without automatically spending a turn.
+const unanswered = (room, task) => room.log.about?.each && task.for && task.state === 'open' && task.why;
 const SEAT_OPTIONAL_FIELDS = ['cwd', 'mode', 'model', 'effort'];
 const folderOf = cwd => (cwd === '~' ? homedir() : cwd?.startsWith('~/') ? join(homedir(), cwd.slice(2)) : cwd);
 
@@ -881,7 +885,7 @@ export class Rooms {
     if (passed) { this.#passed(room, seat); this.#offer(room); return true; }
     if (wake.offer) {
       const task = room.log.board().get(wake.offer);
-      if (task?.state !== 'open' || seat.out || room.log.paused) {
+      if (task?.state !== 'open' || unanswered(room, task) || seat.out || room.log.paused) {
         this.#toHost(room, host, { passed: seat.id });
         return true;
       }
@@ -922,8 +926,7 @@ export class Rooms {
         for (const seat of there) {
           for (const task of this.#holds(room, seat)) {
             if (task.state !== 'doing') continue;
-            if (room.log.about?.each) this.#change(room, seat.id, task, { state: 'done', result: why });
-            else this.#change(room, seat.id, task, { state: 'open', who: null, why, question: null, options: [], answer: null });
+            this.#change(room, seat.id, task, releasedTask(why));
           }
         }
       }
@@ -1041,15 +1044,17 @@ export class Rooms {
     for (const [room, seat] of this.#seatsOf(key)) {
       const replyWake = wakes.some(wake => wake.room === room.id && wake.reply);
       const finished = wakes.find(wake => wake.room === room.id && wake.finish);
-      // A finish review always delivers its closing summary to the person even if the reviewer posted a note mid-turn.
-      if (outcome === 'completed' && replyWake && (finished || !seat.spoke) && !/^\W*pass\W*$/i.test(str(text))) this.#say(room, seat.id, text, [YOU]);
+      // A current review can deliver even if the reviewer posted mid-turn;
+      // a new task revision supersedes a partial review already in flight.
+      const currentFinish = finished && this.#finishRev(room) === finished.finish.rev && !this.#isFinished(room);
+      if (outcome === 'completed' && replyWake && (finished ? currentFinish : !seat.spoke) && !/^\W*pass\W*$/i.test(str(text))) this.#say(room, seat.id, text, [YOU]);
       seat.spoke = false;
       seat.refused = outcome === 'refused';
       if (outcome === 'completed') { room.opening = undefined; room.openingDone = true; }
       this.#passed(room, seat);
       if (finished) {
         if (room.finishing?.seat === seat.id && room.finishing.rev === finished.finish.rev) room.finishing = undefined;
-        if (outcome === 'completed' && this.#finishRev(room) === finished.finish.rev && !this.#isFinished(room)) {
+        if (outcome === 'completed' && currentFinish) {
           this.#put(room, seat.id, { finished: finished.finish.count });
         }
       }
@@ -1112,7 +1117,7 @@ export class Rooms {
   /** What a member ought to do instead of waiting, when nobody owes it an answer. */
   waiting(key) {
     const ought = this.#seatsOf(key).flatMap(([room, seat]) => {
-      const held = this.#held(room, seat), free = room.log.ready().find(task => !room.offers.has(task.id) && this.#may(room, task, seat));
+      const held = this.#held(room, seat), free = room.log.ready().find(task => !unanswered(room, task) && !room.offers.has(task.id) && this.#may(room, task, seat));
       return [
         ...held?.state === 'doing' ? [`${held.id} "${held.title}" is still yours: if your part is finished, say so (work with done).`] : [],
         ...free ? [`${free.id} "${free.title}" is free${held ? ' to take after that' : ': take it'} (work with take).`] : [],
@@ -1397,6 +1402,7 @@ export class Rooms {
 
   /** A task meant for one member is that one's, unless it cannot be had: then anybody's. */
   #may(room, task, seat) {
+    if (unanswered(room, task) && task.for !== seat.id) return false;
     const owner = task.for && task.for !== seat.id ? room.seats.get(task.for) : undefined;
     return !owner || owner.out || !this.#reached(owner);
   }
@@ -1421,7 +1427,7 @@ export class Rooms {
     const able = [...room.seats.values()].filter(seat => this.#reached(seat) && !seat.out), asked = new Set(room.offers.values());
     const idle = able.filter(seat => !asked.has(seat.id) && !this.#held(room, seat) && this.#idleSeat(room, seat));
     for (const task of room.log.ready()) {
-      if (room.offers.has(task.id)) continue;
+      if (room.offers.has(task.id) || unanswered(room, task)) continue;
       const can = seat => this.#may(room, task, seat) && !room.tried.has(`${task.id} ${seat.id}`);
       const at = idle.findIndex(seat => can(seat) && !room.passed.has(`${task.id} ${seat.id}`));
       if (at < 0) {
@@ -1442,17 +1448,20 @@ export class Rooms {
     this.#finish(room);
   }
 
-  #finishRev(room) {
+  #review(room) {
     const tasks = [...room.log.board().values()];
-    if (tasks.length === 0 || tasks.some(task => task.state !== 'done')) return undefined;
-    return tasks.map(task => `${task.id}:${task.rev}`).join(',');
+    const count = tasks.filter(task => task.state === 'done').length;
+    if (!count || tasks.some(task => task.state !== 'done' && !unanswered(room, task))) return undefined;
+    return { tasks, count, rev: tasks.map(task => `${task.id}:${task.rev}`).join(',') };
   }
 
-  #isFinished(room) {
-    const tasks = [...room.log.board().values()];
-    if (tasks.length === 0 || tasks.some(task => task.state !== 'done')) return false;
+  #finishRev(room) { return this.#review(room)?.rev; }
+
+  #isFinished(room, review = this.#review(room)) {
+    if (!review) return false;
+    const { tasks, count } = review;
     const fin = room.log.all().findLast(record => record.finished);
-    if (!fin || fin.finished !== tasks.length) return false;
+    if (!fin || fin.finished !== count) return false;
     return tasks.every(task => {
       const last = room.log.records.get(task.rev);
       return last !== undefined && before(last, fin) < 0;
@@ -1461,14 +1470,21 @@ export class Rooms {
 
   /** Everything is done: the first member looks at the whole and says what came of it. */
   #finish(room) {
-    const rev = this.#finishRev(room);
-    if (!rev || this.#isFinished(room) || room.finishing?.rev === rev) return;
+    const review = this.#review(room);
+    if (!review || this.#isFinished(room, review) || room.finishing?.rev === review.rev) return;
+    const { tasks, count, rev } = review;
     const first = [...room.seats.values()].find(seat => this.#reached(seat) && !seat.out);
     if (!first) return;
-    const tasks = [...room.log.board().values()], finish = { count: tasks.length, rev };
+    const finish = { count, rev };
     room.finishing = { seat: first.id, ...finish };
-    const each = room.log.about.each && tasks.map(task => `## ${task.title}\n${task.result}`).join('\n\n');
-    if (each) return this.#wake(room, first, `Everybody in ${this.#address(room)} has an answer of their own:\n\n${each}\n\nPut them together for the person: the conclusion in one short sentence on a line of its own, then where you all agree, where not and who is right there (check it), and what you advise.`, { reply: true, finish });
+    if (room.log.about.each) {
+      const answers = tasks.filter(task => task.state === 'done').map(task => `## ${task.title}\n${task.result}`).join('\n\n');
+      const missing = tasks.filter(task => task.state !== 'done').map(task => task.title);
+      const overview = missing.length
+        ? `These are the available answers in ${this.#address(room)}. No answer from: ${missing.join(', ')}. Say clearly which contributions are missing; do not claim everybody answered.`
+        : `Everybody in ${this.#address(room)} has an answer of their own:`;
+      return this.#wake(room, first, `${overview}\n\n${answers}\n\nPut them together for the person: the conclusion in one short sentence on a line of its own, then where you all agree, where not and who is right there (check it), and what you advise.`, { reply: true, finish });
+    }
     this.#wake(room, first, `Every task in ${this.#address(room)} is done. Check that the whole holds together, put right what does not, and say last what came of it: the point in one short sentence on a line of its own, then what the person has to know.`, { reply: true, finish });
   }
 
@@ -1526,9 +1542,7 @@ export class Rooms {
 
   #letGo(room, seat, why) {
     for (const task of this.#holds(room, seat)) {
-      // Its view is nobody else's to give.
-      if (room.log.about.each) { this.#change(room, seat.id, task, { state: 'done', result: why }); continue; }
-      this.#change(room, seat.id, task, { state: 'open', who: null, why, question: null, options: [], answer: null });
+      this.#change(room, seat.id, task, releasedTask(why));
       room.tried.add(`${task.id} ${seat.id}`);
     }
   }
@@ -1882,7 +1896,7 @@ export class Rooms {
       if (!task) throw new PeerError(`there is no task ${take}`);
       if (held) throw new PeerError(`finish or drop ${held.id} first`);
       if (task.state !== 'open') throw new PeerError(`${take} is ${task.state === 'done' ? 'done' : `with ${task.who}`}`);
-      if (!this.#may({ seats: tx.seats }, task, seat)) throw new PeerError(`${take} is for ${task.for}; leave it to it, or ask it whether it wants a hand (send to ${address}/${task.for})`);
+      if (!this.#may(tx, task, seat)) throw new PeerError(`${take} is for ${task.for}; leave it to it, or ask it whether it wants a hand (send to ${address}/${task.for})`);
       const waits = task.needs.filter(id => board().get(id)?.state !== 'done');
       if (waits.length > 0) throw new PeerError(`${take} waits for ${waits.join(', ')}`);
       const offer = room?.offers.get(take);
@@ -1902,7 +1916,7 @@ export class Rooms {
     }
     if (done !== undefined) {
       const task = mine('finish');
-      tx.change(seat.id, task, { state: 'done', step: task.steps.length, result: kept(str(done)), ...(result && { report: result }), ...made?.kept.length ? { made: made.kept } : {} });
+      tx.change(seat.id, task, { state: 'done', step: task.steps.length, result: kept(str(done)), ...(task.why ? { why: null } : {}), ...(result && { report: result }), ...made?.kept.length ? { made: made.kept } : {} });
       // Who let something go by while this was going on may think better of it.
       tx.effect(live => live.passed.clear());
       said.push(`${task.id} is done. Take what is free, or end your turn: you are woken when there is more for you.${made?.lost.length ? ` Not found, so not listed: ${made.lost.join(', ')}.` : ''}`);
@@ -2335,8 +2349,7 @@ export class Rooms {
       const hadLocalBinding = seat.node === this.#self && Boolean(seat.key || seat.handle);
       const tx = this.#stage(current.id, current);
       for (const task of tx.holds(seat)) {
-        if (tx.log.about?.each) tx.change(YOU, task, { state: 'done', result: 'member removed' });
-        else tx.change(YOU, task, { state: 'open', who: null, why: 'member removed', question: null, options: [], answer: null });
+        tx.change(YOU, task, releasedTask('member removed'));
       }
       tx.put(YOU, { seatRemove: { seat: seat.id } });
       if (hadLocalBinding) tx.rows.push({ room: current.id, seat: seat.id, handle: null, cwd: null });
