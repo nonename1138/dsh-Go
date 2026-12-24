@@ -47,6 +47,7 @@ import 'widgets/artifact_card.dart' show ArtifactAction, showArtifactMenu;
 import 'widgets/change_card.dart' show copyPath;
 import 'widgets/image_actions.dart' show GallerySaveButton;
 import 'widgets/image_gallery.dart' show ImagePager, ViewerImage, ZoomableImage;
+import 'preview_route.dart';
 import '../common/brief_notice.dart';
 import '../web/web_view_background.dart';
 import '../web/web_view_guard.dart';
@@ -285,7 +286,7 @@ class PreviewHost extends InheritedWidget {
 /// Opens [page], a preview, where [context] keeps them ([PreviewHost]).
 Future<void> openPreview(BuildContext context, Widget page) async {
   if (PreviewHost.maybeOf(context) case final host?) return host.show(page);
-  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  await Navigator.of(context).push(PreviewMaterialPageRoute<void>(builder: (_) => page));
 }
 
 class ArtifactPreviewPage extends ConsumerStatefulWidget {
@@ -311,7 +312,7 @@ class ArtifactPreviewPage extends ConsumerStatefulWidget {
     required Artifact artifact,
     List<Artifact>? gallery,
     int initial = 0,
-  }) => MaterialPageRoute<void>(
+  }) => PreviewMaterialPageRoute<void>(
     builder: (_) => ArtifactPreviewPage(sessionId: sessionId, artifact: artifact, gallery: gallery, initial: initial),
   );
 
@@ -1612,11 +1613,11 @@ class ImageViewerPage extends StatefulWidget {
   String get title => _title ?? images![initial].name;
   ImageProvider? get image => _image ?? images![initial].image;
 
-  static Route<void> route({required String title, required ImageProvider image}) => MaterialPageRoute<void>(
+  static Route<void> route({required String title, required ImageProvider image}) => PreviewMaterialPageRoute<void>(
     builder: (_) => ImageViewerPage(title: title, image: image),
   );
 
-  static Route<void> galleryRoute({required List<ViewerImage> images, int initial = 0}) => MaterialPageRoute<void>(
+  static Route<void> galleryRoute({required List<ViewerImage> images, int initial = 0}) => PreviewMaterialPageRoute<void>(
     builder: (_) => ImageViewerPage.gallery(images: images, initial: initial),
   );
 

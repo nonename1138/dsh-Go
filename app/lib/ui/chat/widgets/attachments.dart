@@ -15,6 +15,7 @@ import '../../theme/theme.dart';
 import '../usage_sheet.dart' show formatPercent;
 import 'context_ring.dart';
 import 'image_actions.dart';
+import '../preview_route.dart';
 import 'image_gallery.dart';
 import 'plus_panel.dart';
 
@@ -569,10 +570,8 @@ Future<void> openImageViewer(BuildContext context, ImageProvider image, {require
 /// Pictures of one draft/message, including stored pictures not loaded yet.
 Future<void> openAttachmentGallery(BuildContext context, List<ViewerImage> images, {int initialPage = 0}) {
   if (images.isEmpty) return Future.value();
-  // Returning from a picture must not restore the composer's hidden keyboard.
-  FocusManager.instance.primaryFocus?.unfocus();
   return Navigator.of(context).push(
-    PageRouteBuilder<void>(
+    PreviewPageRouteBuilder<void>(
       opaque: false,
       barrierColor: Colors.black.withValues(alpha: 0.92),
       transitionDuration: AppMotion.of(context, AppMotion.standard),

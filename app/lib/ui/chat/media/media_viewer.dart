@@ -25,6 +25,7 @@ import '../../shell/page_frame.dart' show GlassIconButton;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../artifact_preview.dart' show ArtifactPreviewPage;
+import '../preview_route.dart';
 import '../dsh_ui/dsh_ui_blocks.dart' show ViewerPicture;
 import '../render/markdown_image.dart';
 import '../widgets/image_actions.dart';
@@ -59,7 +60,7 @@ Future<void> openPictureViewer(
   String? source,
 }) {
   return Navigator.of(context).push(
-    PageRouteBuilder<void>(
+    PreviewPageRouteBuilder<void>(
       transitionDuration: AppMotion.of(context, AppMotion.standard),
       reverseTransitionDuration: AppMotion.of(context, AppMotion.quick),
       pageBuilder: (context, animation, _) => FadeTransition(
@@ -87,7 +88,7 @@ Future<void> openMediaViewer(
   reader ??= ProviderScope.containerOf(context, listen: false).read(workspaceImageReaderProvider);
   final actions = MediaCardActions.maybeOf(context);
   return Navigator.of(context).push(
-    PageRouteBuilder<void>(
+    PreviewPageRouteBuilder<void>(
       transitionDuration: AppMotion.of(context, AppMotion.standard),
       reverseTransitionDuration: AppMotion.of(context, AppMotion.quick),
       pageBuilder: (context, animation, _) => FadeTransition(
