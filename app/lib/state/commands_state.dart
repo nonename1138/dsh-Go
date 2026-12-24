@@ -291,6 +291,16 @@ bool _isSubsequence(String needle, String haystack) {
 /// plugin commands.
 final Map<HostRef, List<SlashCommand>> _lastHostCommands = {};
 
+/// Session-scoped commands may shadow host defaults. Keep a disconnected read's
+/// fallback only for the live consumer that obtained it, never for another agent.
+class _AgentCommandSnapshot {
+  List<SlashCommand> commands = const [];
+}
+
+final _agentCommandSnapshot = Provider.autoDispose.family<_AgentCommandSnapshot, (HostRef, DshClient, String)>(
+  (ref, key) => _AgentCommandSnapshot(),
+);
+
 /// `commands/list` for [sessionId] (null = new chat: the last known list).
 ///
 /// Re-fetched when the Host reports `commands/change` (a plugin registered or
@@ -301,9 +311,12 @@ final hostCommandsProvider = FutureProvider.autoDispose.family<List<SlashCommand
   final host = ref.watch(activeHostProvider);
   if (conn == null) return const [];
   if (sessionId == null) return _lastHostCommands[host] ?? const [];
+  final snapshot = ref.watch(_agentCommandSnapshot((host, conn.client, sessionId)));
   final sub = conn.client.hostEvents.listen((event) {
     if (event is HostReadyEvent ||
         (event is UnknownHostEvent && (event.event == 'commands/change' || event.event == 'agent-preset/selected'))) {
+      // A changed preset/catalog or a reconnected host must earn a fresh snapshot.
+      snapshot.commands = const [];
       ref.invalidateSelf();
     }
   });
@@ -312,10 +325,18 @@ final hostCommandsProvider = FutureProvider.autoDispose.family<List<SlashCommand
     final value = await conn.client.rpc.call('commands/list', {'agentId': sessionId});
     final commands = parseCommandList(value);
     // A retired request must not replace the catalog used by new chats.
-    if (ref.mounted) _lastHostCommands[host] = commands;
+    if (ref.mounted) {
+      snapshot.commands = commands;
+      _lastHostCommands[host] = commands;
+    }
     return commands;
+  } on DshTransportException {
+    return snapshot.commands;
+  } on DshCarrierLostException {
+    return snapshot.commands;
   } catch (_) {
-    return _lastHostCommands[host] ?? const [];
+    if (ref.mounted) snapshot.commands = const [];
+    return const [];
   }
 });
 

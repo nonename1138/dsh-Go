@@ -118,6 +118,129 @@ void main() {
     container.read(_connection.notifier).set(_host(client, id));
   }
 
+  test(
+    'a transport failure only reuses the same live agent catalogue, even when another agent publishes last',
+    () async {
+      switchTo(a, 'scope-4299');
+      final x = hostCommandsProvider('x'), y = hostCommandsProvider('y'), z = hostCommandsProvider('z');
+      final failing = <String>{};
+      a.fake.handlers['commands/list'] = (args) {
+        final id = args['agentId'] as String;
+        if (failing.contains(id)) throw const DshTransportException('listing interrupted');
+        return [
+          {'name': id == 'x' ? 'compact' : 'session-y-option'},
+        ];
+      };
+      for (final p in [x, y]) {
+        container.listen(p, (_, _) {});
+        await container.read(p.future);
+      }
+      failing.addAll(['x', 'z']);
+      expect((await container.refresh(x.future)).map((c) => c.name), ['compact']);
+      container.listen(z, (_, _) {});
+      expect(await container.read(z.future), isEmpty);
+      expect(a.fake.argsOf('commands/list'), hasLength(4));
+    },
+  );
+
+  test('an authoritative empty list and a host refusal retire the live agent fallback', () async {
+    switchTo(a, 'clear-4299');
+    final p = hostCommandsProvider('x');
+    var mode = 'ok';
+    a.fake.handlers['commands/list'] = (_) => switch (mode) {
+      'ok' => [
+        {'name': 'compact'},
+      ],
+      'empty' => <Object?>[],
+      'deny' => throw const DshHttpException(403, 'forbidden'),
+      _ => throw const DshTransportException('offline'),
+    };
+    container.listen(p, (_, _) {});
+    expect((await container.read(p.future)).single.name, 'compact');
+    for (final state in ['empty', 'offline', 'ok', 'deny', 'offline']) {
+      mode = state;
+      expect(
+        (await container.refresh(p.future)).map((c) => c.name),
+        state == 'ok' ? ['compact'] : <String>[],
+        reason: state,
+      );
+    }
+  });
+
+  test('a new connection, even to the same host, cannot inherit an agent command fallback', () async {
+    switchTo(a, 'reconnect-4299');
+    final p = hostCommandsProvider('x');
+    a.fake.handlers['commands/list'] = (_) => [
+      {'name': 'compact'},
+    ];
+    b.fake.handlers['commands/list'] = (_) => throw const DshTransportException('offline');
+    container.listen(p, (_, _) {});
+    expect((await container.read(p.future)).single.name, 'compact');
+    switchTo(b, 'reconnect-4299');
+    expect(await container.read(p.future), isEmpty);
+  });
+
+  test(
+    'catalog and preset changes and a host-ready notice discard the previous agent snapshot before reading',
+    () async {
+      switchTo(a, 'event-4299');
+      var works = true;
+      a.fake.handlers['commands/list'] = (_) {
+        if (!works) throw const DshCarrierLostException('no response');
+        return [
+          {'name': 'compact'},
+        ];
+      };
+      final p = hostCommandsProvider('x');
+      container.listen(p, (_, _) {});
+      for (final event in <HostEvent>[
+        const UnknownHostEvent('commands/change', {}),
+        const UnknownHostEvent('agent-preset/selected', {}),
+        const HostReadyEvent('reopened', '/root'),
+      ]) {
+        works = true;
+        expect((await container.refresh(p.future)).single.name, 'compact');
+        works = false;
+        a.hosts.add(event);
+        await _tick();
+        expect(await container.read(p.future), isEmpty);
+      }
+    },
+  );
+
+  test('a disposed palette cannot bring agent commands back after it is reopened offline', () async {
+    switchTo(a, 'disposed-4299');
+    final p = hostCommandsProvider('x');
+    a.fake.handlers['commands/list'] = (_) => [
+      {'name': 'compact'},
+    ];
+    final alive = container.listen(p, (_, _) {});
+    expect((await container.read(p.future)).single.name, 'compact');
+    alive.close();
+    await container.pump();
+    await container.pump();
+    a.fake.handlers['commands/list'] = (_) => throw const DshTransportException('offline');
+    container.listen(p, (_, _) {});
+    expect(await container.read(p.future), isEmpty);
+  });
+
+  test('an obsolete refusal cannot evict a newer same-agent snapshot', () async {
+    switchTo(a, 'late-refusal-4299');
+    final stale = Completer<Object?>();
+    final p = hostCommandsProvider('x');
+    a.fake.handlers['commands/list'] = (_) => stale.future;
+    container.listen(p, (_, _) {});
+    await _tick();
+    a.fake.handlers['commands/list'] = (_) => [
+      {'name': 'current'},
+    ];
+    expect((await container.refresh(p.future)).single.name, 'current');
+    stale.completeError(const DshHttpException(403, 'from obsolete request'));
+    await _tick();
+    a.fake.handlers['commands/list'] = (_) => throw const DshTransportException('offline');
+    expect((await container.refresh(p.future)).single.name, 'current');
+  });
+
   test('late A list cannot overwrite B, including B workspace-before-list', () async {
     a.rows = [_row('a1')];
     container.listen(sessionsProvider, (_, _) {});
