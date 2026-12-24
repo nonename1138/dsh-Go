@@ -7,6 +7,8 @@ import 'package:dsh_app/desktop/ui/desktop_layout_state.dart';
 import 'package:dsh_app/desktop/ui/desktop_sidebar.dart';
 import 'package:dsh_app/desktop/ui/first_run.dart';
 import 'package:dsh_app/l10n/l10n.dart';
+import 'package:dsh_app/state/agent_backend_state.dart';
+import 'package:dsh_app/state/drawer_view_state.dart';
 import 'package:dsh_app/state/phone_state.dart' show phoneChannelProvider;
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
@@ -14,6 +16,7 @@ import 'package:dsh_app/ui/common/side_insets.dart';
 import 'package:dsh_app/ui/features/all_features_page.dart';
 import 'package:dsh_app/ui/hive/hive_page.dart';
 import 'package:dsh_app/ui/settings/settings_screen.dart';
+import 'package:dsh_app/ui/shell/drawer/selection_bars.dart';
 import 'package:dsh_app/ui/shell/home_shell.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:dsh_app/ui/shell/usage_upgrade_notice.dart';
@@ -71,6 +74,63 @@ void main() {
     freezeClocks();
   });
   tearDown(thawClocks);
+
+  testWidgets('desktop list menu exposes Done with zero picks, then restores the same list', (tester) async {
+    final container = await _pump(tester);
+    final list = tester.element(find.byType(DrawerSessionList));
+    final l10n = list.l10n;
+    expect(find.byType(DoneButton), findsNothing);
+    await tester.tap(find.byTooltip(l10n.shellChatList));
+    await _settle(tester);
+    await tester.tap(find.text(l10n.shellMultiSelect));
+    await _settle(tester);
+    expect(container.read(drawerSelectionProvider), isEmpty);
+    expect(find.byType(DoneButton).hitTestable(), findsOneWidget);
+    await tester.tap(find.byType(DoneButton));
+    await _settle(tester);
+    expect(container.read(drawerSelectionProvider), isNull);
+    expect(tester.element(find.byType(DrawerSessionList)), same(list));
+    expect(find.byTooltip(l10n.shellChatList).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('desktop Back preserves nested navigation and can exit even with the list folded', (tester) async {
+    final container = await _pump(tester);
+    final selection = container.read(drawerSelectionProvider.notifier);
+    selection.start('s1');
+    await _settle(tester);
+    await _command(tester, LogicalKeyboardKey.comma);
+    expect(_onScreen(tester, find.byType(SettingsScreen)), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+    expect(find.byType(SettingsScreen), findsNothing);
+    expect(container.read(drawerSelectionProvider), {'s1'});
+    await _command(tester, LogicalKeyboardKey.keyB);
+    expect(_sidebarWidth(tester), DesktopLayout.foldedWidth);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+    expect(container.read(drawerSelectionProvider), isNull);
+    await _command(tester, LogicalKeyboardKey.keyB);
+    expect(find.byType(DoneButton), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('desktop Back in another agent list does not clear the hidden DSH selection', (tester) async {
+    final container = await _pump(tester);
+    container.read(drawerSelectionProvider.notifier).start('s1');
+    final agents = container.read(agentBackendChoiceProvider.notifier);
+    await agents.select('claude');
+    await _settle(tester);
+    expect(container.read(activeAgentBackendProvider), 'claude');
+    expect(find.byType(DoneButton), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+    expect(container.read(drawerSelectionProvider), {'s1'});
+    await agents.select(null);
+    await _settle(tester);
+    await tester.tap(find.byType(DoneButton));
+    await _settle(tester);
+    expect(container.read(drawerSelectionProvider), isNull);
+  });
 
   testWidgets('Ctrl+1…4 change the part in front and keep the one left', (tester) async {
     final container = await _pump(tester);

@@ -6,6 +6,7 @@
 
 import 'package:dsh_app/state/adaptive_layout_state.dart';
 import 'package:dsh_app/state/drawer_view_state.dart';
+import 'package:dsh_app/ui/shell/drawer/drawer_filter_bar.dart';
 import 'package:dsh_app/ui/shell/home_shell.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:flutter/material.dart';
@@ -52,6 +53,23 @@ void main() {
     expect(find.byType(HomeShell), findsOneWidget);
   });
 
+  testWidgets('phone: tapping the scrim ends selection when the last list closes', (tester) async {
+    useWindow(tester, const Size(390, 844));
+    mockClipboard(tester);
+    await tester.pumpWidget(homeApp());
+    await pumpFrames(tester, 6);
+    await tester.tap(find.byKey(const ValueKey('chat-menu')));
+    await pumpFrames(tester, 6);
+    final container = _container(tester);
+    container.read(drawerSelectionProvider.notifier).start('s2');
+    await pumpFrames(tester, 3);
+    expect(container.read(drawerSelectionProvider), {'s2'});
+    await tester.tapAt(const Offset(380, 400));
+    await pumpFrames(tester, 12);
+    expect(find.byType(SessionsDrawer), findsNothing);
+    expect(container.read(drawerSelectionProvider), isNull);
+  });
+
   testWidgets('wide window: back ends multi-select in the sidebar', (tester) async {
     useWindow(tester, const Size(1280, 800));
     mockClipboard(tester);
@@ -59,8 +77,17 @@ void main() {
     await pumpFrames(tester, 6);
     expect(find.byType(SessionsDrawer), findsOneWidget);
 
-    _container(tester).read(drawerSelectionProvider.notifier).start('s2');
-    await pumpFrames(tester, 2);
+    // The unshown overlay remains mounted beside the sidebar. It must not
+    // discard an active selection just because its own tickers are disabled.
+    await tester.tap(find.byType(DrawerViewButton));
+    await pumpFrames(tester, 15);
+    await tester.tap(find.text('多选'));
+    await pumpFrames(tester, 15);
+    final container = _container(tester);
+    expect(container.read(drawerSelectionProvider), isEmpty);
+    container.read(drawerSelectionProvider.notifier).toggle('s2');
+    await pumpFrames(tester, 6);
+    expect(container.read(drawerSelectionProvider), {'s2'});
     await _back(tester);
     expect(_container(tester).read(drawerSelectionProvider), isNull);
     expect(find.byType(SessionsDrawer), findsOneWidget);
