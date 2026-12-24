@@ -1258,10 +1258,11 @@ export class AgentHub {
     }
   }
 
-  async #start({ backendId, target, locale, mode, waitForSlot = false, requesterKey, persistPrefs = true }) {
+  async #start({ backendId, target, locale, mode, waitForSlot = false, requesterKey, persistPrefs = true, firstReader }) {
     // Removing a registration only prevents future processes, not reattachment.
     const requestedKey = target.kind === 'resume' ? `${backendId}/${target.sessionId}` : undefined;
     if (this.#live.has(requestedKey)) {
+      this.#awaitFirstReader(this.#live.get(requestedKey), firstReader);
       if (mode) await this.#applyStartMode(requestedKey, mode, true, { persistPrefs });
       return requestedKey;
     }
@@ -1348,6 +1349,7 @@ export class AgentHub {
     catch (error) { endLeases(); throw error; }
     const key = `${backendId}/${session.ref.sessionId}`;
     if (this.#live.has(key)) {
+      this.#awaitFirstReader(this.#live.get(key), firstReader);
       endLeases();
       // The backend resolved the target to a session that is already live.
       await this.#disposeSession(key, session);
@@ -1399,6 +1401,7 @@ export class AgentHub {
     this.#tellState(live, { instanceId: live.instanceId, activeTurn: live.activeTurn, cost: live.cost.snapshot() });
     live.feed.onLeft = () => { live.lastActive = Date.now(); this.#notifySlot(); if (this.#idleMs === 0) this.#reap(); };
     this.#live.set(key, live);
+    this.#awaitFirstReader(live, firstReader);
     this.#closedLogs.delete(key);
     this.#mcpKeys.set(key, mcpKey);
     for (const batch of buffered) {
@@ -1412,6 +1415,24 @@ export class AgentHub {
     if (targetMode) await this.#applyStartMode(key, targetMode, mode !== undefined, { persistPrefs });
     if (this.#idleMs === 0) this.#reap();
     return key;
+  }
+
+  #awaitFirstReader(live, handoff) {
+    if (!handoff || this.#idleMs !== 0 || live.session.status === 'disposed') return;
+    // Each promised reader owns one bounded hand-off; a late release for an
+    // old instance or another reader cannot release the current one.
+    const waiting = live.arriving ??= new Set();
+    waiting.add(handoff);
+    const release = () => {
+      if (!waiting.delete(handoff)) return;
+      clearTimeout(timer);
+      if (waiting.size || this.#live.get(live.key) !== live) return;
+      this.#notifySlot();
+      if (this.#idleMs === 0) this.#reap();
+    };
+    const timer = setTimeout(release, FOLLOW_GRACE_MS);
+    timer.unref?.();
+    handoff.then(release, release);
   }
 
   async #applyStartMode(key, mode, explicit, { persistPrefs = true } = {}) {
@@ -2642,12 +2663,12 @@ export class AgentHub {
 
   #idle(live) {
     // Input still waiting in the hub's queue or a freshly peer-opened session awaiting its wake is not idle.
-    return !live.claiming && !this.#peers?.expects(live.key) && live.clients.size === 0 && live.feed.readers.size === 0 && Date.now() >= live.awaited && live.queue.length === 0 && (live.session.status === 'idle' || live.session.status === 'disposed');
+    return !live.claiming && !this.#peers?.expects(live.key) && live.clients.size === 0 && live.feed.readers.size === 0 && !live.arriving?.size && Date.now() >= live.awaited && live.queue.length === 0 && (live.session.status === 'idle' || live.session.status === 'disposed');
   }
 
   /** Idle peer session passively waiting for replies; can be parked to disk and resumed when answers arrive. */
   #parkable(live) {
-    return !live.claiming && Boolean(this.#peers?.parkable?.(live.key)) && live.clients.size === 0 && live.feed.readers.size === 0 && Date.now() >= live.awaited && live.queue.length === 0 && live.session.status === 'idle';
+    return !live.claiming && Boolean(this.#peers?.parkable?.(live.key)) && live.clients.size === 0 && live.feed.readers.size === 0 && !live.arriving?.size && Date.now() >= live.awaited && live.queue.length === 0 && live.session.status === 'idle';
   }
 
   /** Whether another live session can still finish on its own to free a slot. */

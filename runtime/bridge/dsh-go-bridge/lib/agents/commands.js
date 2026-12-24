@@ -131,10 +131,11 @@ export async function agentSnapshot(hub, key) {
 }
 
 export function createAgentCommands(hub, {
-  attach = key => agentSnapshot(hub, key),
+  attach,
   push = () => {},
   catalog = async (backend, { cwd, locale }) => ({ sessions: await hub.sessions(backend, { cwd, locale }) }),
 } = {}) {
+  const read = attach ?? (key => agentSnapshot(hub, key));
   return {
     /** `defaults`: agent -> {model?, mode?, effort?}, for sessions agents open for each other. */
     async 'peer-defaults'(message) {
@@ -457,13 +458,18 @@ export function createAgentCommands(hub, {
       const backendId = str(message.backend, 128);
       if (!backendId) throw bad('backend is required');
       const mode = str(message.mode, 128) || undefined;
-      const key = await hub.start({ backendId, target: targetOf(message.target), locale: message.lang, ...(mode ? { mode } : {}) });
-      return message.feed === true ? hub.view(key) : attach(key);
+      // A live attachment and a feed have a future reader. A unary snapshot
+      // doesn't: it must not keep a session alive under the zero-idle policy.
+      const handoff = attach || message.feed === true ? Promise.withResolvers() : null;
+      try {
+        const key = await hub.start({ backendId, target: targetOf(message.target), locale: message.lang, ...(mode ? { mode } : {}), ...(handoff ? { firstReader: handoff.promise } : {}) });
+        return await (message.feed === true ? hub.view(key) : read(key));
+      } finally { handoff?.resolve(); }
     },
     // `feed`: the client reads the session's feed over its link, so only the rest is answered.
     async attach(message) {
       const key = str(message.key, 1024) ?? '';
-      return message.feed === true ? hub.view(key) : attach(key);
+      return message.feed === true ? hub.view(key) : read(key);
     },
     async close(message) {
       await hub.close(str(message.key, 1024) ?? '');

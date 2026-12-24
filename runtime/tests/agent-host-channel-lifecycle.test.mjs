@@ -159,6 +159,40 @@ for (const [name, path] of [['host', '../agent-host/lib/agents/'], ['bridge', '.
     ['hub.js', 'routes.js', 'watch.js', 'commands.js'].map(file => import(new URL(path + file, import.meta.url))),
   );
   const implementation = { Hub, channel, watchAgent, createAgentCommands };
+  test(`${name} zero idle permits an initial real channel attachment but reaps immediately after detach`, async t => {
+    const { hub, socket, sessions } = fixture(t, implementation);
+    const settings = await socket.request({ id: 1, op: 'settings', idleMinutes: 0 });
+    assert.equal(settings.ok, true);
+    const opened = await socket.request({ id: 2, op: 'open', backend: 'codex', target: { kind: 'create', cwd: '/w' } });
+    assert.equal(opened.ok, true, JSON.stringify(opened.error));
+    const key = opened.result.key;
+    assert.equal(hub.liveSessions()[0].key, key);
+    assert.equal((await socket.request({ id: 3, op: 'detach', key })).ok, true);
+    assert.equal(sessions[0].status, 'disposed');
+    assert.deepEqual(hub.liveSessions(), []);
+  });
+
+  test(`${name} a delayed opening cannot attach to or release a replacement with the same key`, async t => {
+    const { hub, socket, sessions } = fixture(t, implementation);
+    await socket.request({ id: 1, op: 'settings', idleMinutes: 0 });
+    const gate = Promise.withResolvers(), ready = Promise.withResolvers();
+    const commands = createAgentCommands(hub, { attach: async key => {
+      const prepared = await hub.prepareAttachment(key);
+      ready.resolve(key); await gate.promise;
+      return prepared(() => {});
+    } });
+    const old = commands.open({ backend: 'codex', target: { kind: 'create', cwd: '/w' } });
+    const key = await ready.promise;
+    await hub.close(key);
+    const opened = await socket.request({ id: 2, op: 'open', backend: 'codex', target: { kind: 'resume', sessionId: 's1', cwd: '/w' } });
+    assert.equal(opened.ok, true);
+    gate.resolve(); await assert.rejects(old, { code: 'not-live' });
+    assert.equal(sessions[1].status, 'idle');
+    assert.deepEqual(hub.liveSessions().map(item => item.key), [key]);
+    await socket.request({ id: 3, op: 'detach', key });
+    assert.equal(sessions[1].status, 'disposed');
+  });
+
   for (const carrier of ['watch', 'channel', 'unary']) {
     test(`${name} ${carrier} rejects an attachment whose session was replaced during capability discovery`, async t => {
       const f = fixture(t, implementation);

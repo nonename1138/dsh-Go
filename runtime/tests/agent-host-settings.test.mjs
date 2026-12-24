@@ -169,6 +169,81 @@ for (const [name, path] of [['host', '../agent-host/lib/agents/'], ['bridge', '.
     await assert.rejects(watch.next(), { code: 'not-live' });
   });
 
+  test(`${name}: zero idle hands a new session to a durable first observer, not to a unary snapshot`, async t => {
+    const f = fixture(t, AgentHub, commandOf, { status: 'idle' });
+    value(await f.call({ idleMinutes: 0 }));
+    let watcher;
+    const commands = createAgentCommands(f.hub, { attach: async key => {
+      const prepared = await f.hub.prepareAttachment(key);
+      watcher = prepared(() => {});
+      return { key };
+    } });
+    const request = { op: 'open', backend: 'codex', target: { kind: 'create', cwd: '/settings-fixture' } };
+    const opened = value(await runAgentCommand(commands, request));
+    assert.deepEqual(f.hub.liveSessions().map(session => session.key), [opened.key]);
+    assert.equal(f.sessions[0].status, 'idle');
+    watcher.detach();
+    assert.equal(f.sessions[0].status, 'disposed', 'a completed hand-off does not delay final detach');
+    assert.equal((await f.command(request)).error?.code, 'not-live', 'the snapshot alone is not an observer');
+  });
+
+  test(`${name}: a feed has bounded time for its first reader; an abandoned open cannot pin an idle session`, async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 0 });
+    const f = fixture(t, AgentHub, commandOf, { status: 'idle' });
+    value(await f.call({ idleMinutes: 0 }));
+    const view = value(await f.command({ op: 'open', backend: 'codex', target: { kind: 'create', cwd: '/settings-fixture' }, feed: true }));
+    assert.ok(view.feed);
+    assert.equal(f.sessions[0].status, 'idle');
+    t.mock.timers.tick(15_001);
+    await settle();
+    assert.equal(f.sessions[0].status, 'disposed');
+    assert.deepEqual(f.hub.liveSessions(), []);
+  });
+
+  test(`${name}: a slow durable first attachment is bounded even if a running session goes idle`, async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 0 });
+    const f = fixture(t, AgentHub, commandOf, { status: 'running' });
+    value(await f.call({ idleMinutes: 0 }));
+    const gate = Promise.withResolvers(), reached = Promise.withResolvers();
+    const commands = createAgentCommands(f.hub, { attach: async key => {
+      reached.resolve(); await gate.promise;
+      return f.hub.prepareAttachment(key);
+    } });
+    const open = runAgentCommand(commands, { op: 'open', backend: 'codex', target: { kind: 'create', cwd: '/settings-fixture' } });
+    await reached.promise;
+    f.sessions[0].emitStatus('idle');
+    assert.equal(f.sessions[0].status, 'idle', 'the incoming stream still has time to attach');
+    t.mock.timers.tick(15_001);
+    await settle();
+    assert.equal(f.sessions[0].status, 'disposed', 'a stalled opening cannot leak');
+    gate.resolve();
+    assert.equal((await open).error?.code, 'not-live');
+  });
+
+  test(`${name}: overlapping resume readers own independent hand-offs; one cancellation cannot reap the other`, async t => {
+    const f = fixture(t, AgentHub, commandOf, { status: 'idle' });
+    const key = await open(f.hub);
+    const original = f.hub.attach(key, () => {});
+    value(await f.call({ idleMinutes: 0 }));
+    const enter = [Promise.withResolvers(), Promise.withResolvers()];
+    const gates = [Promise.withResolvers(), Promise.withResolvers()];
+    let n = 0, held;
+    const commands = createAgentCommands(f.hub, { attach: async key => {
+      const i = n++;
+      enter[i].resolve(); await gates[i].promise;
+      if (i === 0) throw new Error('fixture reader left');
+      held = f.hub.attach(key, () => {});
+      return { key };
+    } });
+    const request = { op: 'open', backend: 'codex', target: { kind: 'resume', sessionId: 's1', cwd: '/settings-fixture' } };
+    const a = runAgentCommand(commands, request); await enter[0].promise;
+    const b = runAgentCommand(commands, request); await enter[1].promise;
+    original.detach(); gates[0].resolve(); assert.equal((await a).ok, false);
+    assert.equal(f.sessions[0].status, 'idle');
+    gates[1].resolve(); assert.equal(value(await b).key, key);
+    held.detach(); assert.equal(f.sessions[0].status, 'disposed');
+  });
+
   test(`${name}: a saved zero policy closes an initially idle session before its first attachment`, async t => {
     const f = fixture(t, AgentHub, commandOf, { status: 'idle' });
     value(await f.call({ idleMinutes: 0 }));
