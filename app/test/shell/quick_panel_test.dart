@@ -24,6 +24,7 @@ import 'package:dsh_app/ui/shell/home_shell.dart';
 import 'package:dsh_app/ui/shell/quick_panel.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:dsh_app/ui/web/local_web_screen.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -291,6 +292,25 @@ void main() {
     });
   });
 
+  testWidgets('#2046 an iOS-style route above the shell owns its edge-back gesture', (tester) async {
+    await _pump(tester);
+    tester.view.resetGestureSettings();
+    final navigator = Navigator.of(tester.element(find.byType(ChatScreen)));
+    final route = navigator.push(
+      CupertinoPageRoute<void>(
+        builder: (_) => const Scaffold(body: Center(child: Text('测试独立页面'))),
+      ),
+    );
+    await pumpFrames(tester, 8);
+    expect(find.text('测试独立页面'), findsOneWidget);
+    await _swipe(tester, const Offset(4, 420), const Offset(8, 0), steps: 42);
+    await pumpFrames(tester, 12);
+    expect(find.text('测试独立页面'), findsNothing);
+    expect(_drawer, findsNothing);
+    expect(_panel, findsNothing);
+    await route;
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   group('what has a sideways swipe of its own keeps it', () {
     // At Android's slop and at Flutter's default one: the panel waits for the
     // same distance either way.
@@ -319,6 +339,73 @@ void main() {
         await pumpFrames(tester, 8);
         expect(_panel, findsNothing);
       });
+
+      // A new finger going right must compete afresh. Reversing the same
+      // finger after the code already won does not expose the left drawer's slop.
+      testWidgets('#2046 a new rightward swipe stays in the scrolled code block ($slop)', (tester) async {
+        await _pump(tester, reply: _code);
+        if (!android) tester.view.resetGestureSettings();
+        await tester.pump();
+        final block = find.byType(CodeBlock);
+        final code = _scrollInside(tester, block);
+        final from = tester.getCenter(block);
+        await _swipe(tester, from, const Offset(-6, 0), steps: 20);
+        final before = code.pixels;
+        expect(before, greaterThan(90));
+        final finger = await tester.startGesture(tester.getCenter(block));
+        await _move(tester, finger, Offset(android ? 8 : 6, 0), steps: 10);
+        expect(
+          {'drawer': _drawer.evaluate().isNotEmpty, 'innerMoved': code.pixels < before - 30},
+          {'drawer': false, 'innerMoved': true},
+          reason: 'the inner scroll moved from $before to ${code.pixels}',
+        );
+        await finger.up();
+        await pumpFrames(tester, 8);
+        expect(_drawer, findsNothing);
+      }, variant: TargetPlatformVariant.only(android ? TargetPlatform.android : TargetPlatform.iOS));
+
+      testWidgets('#2046 a new rightward swipe stays in the scrolled table ($slop)', (tester) async {
+        await _pump(tester, reply: _table);
+        if (!android) tester.view.resetGestureSettings();
+        await tester.pump();
+        final cell = find.textContaining('column number 0', findRichText: true).first;
+        final table = _scrollAround(tester, cell);
+        final from = tester.getCenter(cell);
+        await _swipe(tester, from, const Offset(-6, 0), steps: 20);
+        final before = table.pixels;
+        expect(before, greaterThan(90));
+        // The first cell has scrolled away; use the same on-screen point.
+        final finger = await tester.startGesture(from);
+        await _move(tester, finger, Offset(android ? 8 : 6, 0), steps: 10);
+        expect(
+          {'drawer': _drawer.evaluate().isNotEmpty, 'innerMoved': table.pixels < before - 30},
+          {'drawer': false, 'innerMoved': true},
+          reason: 'the inner scroll moved from $before to ${table.pixels}',
+        );
+        await finger.up();
+        await pumpFrames(tester, 8);
+        expect(_drawer, findsNothing);
+      }, variant: TargetPlatformVariant.only(android ? TargetPlatform.android : TargetPlatform.iOS));
+
+      testWidgets('#2046 ordinary edge swipe still opens and closes the sessions drawer ($slop)', (tester) async {
+        await _pump(tester);
+        if (!android) tester.view.resetGestureSettings();
+        await tester.pump();
+        await _swipe(tester, const Offset(10, 420), const Offset(6, 0), steps: 45);
+        expect(_drawer, findsOneWidget);
+        await _swipe(tester, const Offset(370, 420), const Offset(-6, 0), steps: 45);
+        expect(_drawer, findsNothing);
+        expect(_panel, findsNothing);
+      }, variant: TargetPlatformVariant.only(android ? TargetPlatform.android : TargetPlatform.iOS));
+
+      testWidgets('#2046 a code block that fits leaves a rightward swipe to the drawer ($slop)', (tester) async {
+        await _pump(tester, reply: '```dart\nshort();\n```');
+        if (!android) tester.view.resetGestureSettings();
+        await tester.pump();
+        await _swipe(tester, tester.getCenter(find.byType(CodeBlock)), const Offset(6, 0), steps: 45);
+        expect(_drawer, findsOneWidget);
+        expect(_panel, findsNothing);
+      }, variant: TargetPlatformVariant.only(android ? TargetPlatform.android : TargetPlatform.iOS));
 
       if (android) {
         // A move landing exactly on the slop: neither claims it yet, and the

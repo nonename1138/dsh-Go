@@ -62,10 +62,10 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
 
   /// 判定横向意图前要累计的位移。
   ///
-  /// 固定 8 个逻辑像素:不能换成 `kPanSlop`(36px)这类更大的阈值再等。内部
-  /// 横向 `Scrollable` 还可能按设备的 `gestureSettings` 选不同的 touch slop,
-  /// 所以 `kTouchSlop`(18px)不是所有设备的实际阈值,也不能仅凭 8px 就保证
-  /// 抽屉总会先赢。关着时只接受向右的意图:这是拉开抽屉的方向,没有别的页面要翻。
+  /// 固定 8 个逻辑像素是最低意图距离,也用于已打开的抽屉跟手关闭。
+  /// 从关闭状态新开抽屉或快捷入口时,还必须等过横向 Scrollable 所使用的
+  /// 设备阈值(严格大于);内部横向识别器先收到同一事件,让它先表态。
+  /// 不用给每一种代码块、表格或可横滚控件写特判。
   ///
   /// 回归要按真机节奏分小步移动:一个 move 跨 50px 会直接越线,掩盖竞争。
   static const double _slop = 8.0;
@@ -77,10 +77,6 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
   /// 手指朝哪边滑算「拉开」:抽屉在左,向右。
   @protected
   double get openingSign => 1;
-
-  /// 关着时,朝拉开方向滑了 [distance] 是否够表态(已过 [_slop])。
-  @protected
-  bool opensAfter(double distance, PointerDeviceKind kind) => true;
 
   /// 手势结束([PointerUpEvent] 或 [PointerCancelEvent])时交给 [onEnd] 的速度。
   @protected
@@ -126,7 +122,10 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
       final open = isOpen();
       final towards = _accum.dx * openingSign;
       if (open || towards > 0) {
-        if (!open && !opensAfter(towards, event.kind)) return;
+        // Match HorizontalDragGestureRecognizer's strict device threshold
+        // in both opening directions. At equality, neither may steal the
+        // next event from a horizontal child that heard it first.
+        if (!open && towards <= computeHitSlop(event.kind, gestureSettings)) return;
         _accepted = true;
         onStart();
         resolve(GestureDisposition.accepted);
@@ -173,12 +172,8 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
 /// 右侧快捷入口面板的拖动:镜像抽屉,**向左**拉开、向右推回,同一根手指全程
 /// 归它,竖向让位和「绝不在 pointer down 表态」都一样。
 ///
-/// 只有一处不同:关着时向左要滑过设备的 touch slop(严格大于)才表态。横向
-/// 滚动的代码块、表格,图表和卡片堆的横滑用的是同一个阈值和同一个比较,而
-/// 事件先发给更靠里的识别器,所以手指下只要有这样的内容,一定是它先赢:向左
-/// 滑一直是它们的,不能被面板抢走。识别器不用知道手指下是什么。Android 的
-/// slop 约 8dp,和抽屉的判定距离相同;[gestureSettings] 要和 `Scrollable`
-/// 一样取自 MediaQuery,否则两边阈值不一致。
+/// 两侧共用同一个新开阈值规则:[gestureSettings] 与标准 Scrollable 一样
+/// 取自 MediaQuery,不让左侧抽屉和右侧快捷入口对同一横滑作出不同判断。
 ///
 /// 系统把手指收走时(边缘返回手势)没有「甩」这回事:只看拉到了哪儿,否则向左
 /// 的速度会把面板甩开。
@@ -193,9 +188,6 @@ class QuickPanelDragRecognizer extends DrawerDragRecognizer {
 
   @override
   double get openingSign => -1;
-
-  @override
-  bool opensAfter(double distance, PointerDeviceKind kind) => distance > computeHitSlop(kind, gestureSettings);
 
   @override
   double endVelocity(PointerEvent event) => event is PointerCancelEvent ? 0 : super.endVelocity(event);
