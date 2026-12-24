@@ -1875,6 +1875,7 @@
   "diagnosticsForAiHint": "Запишет снимок среды туда, где его сможет прочитать движок",
   "diagnosticsForAiDone": "Диагностика записана — попросите ИИ «проверить диагностику»",
   "diagnosticsForAiFailed": "Не удалось записать: локальная среда не установлена",
+  "chatSandboxLinkUnavailable": "В этом сеансе нельзя открыть ссылки sandbox:. Попросите ассистента сохранить файл в текущей рабочей области и указать путь к нему.",
   "chatBackgroundTaskNotice": "Уведомление фоновой задачи",
   "chatBackgroundTaskMessage": "Сообщение фоновой задачи",
   "chatHeaderJobs": "{count, plural, one{{count} фоновая задача} few{{count} фоновые задачи} many{{count} фоновых задач} other{{count} фоновой задачи}}",

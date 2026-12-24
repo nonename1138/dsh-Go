@@ -6706,6 +6706,10 @@ class L10nRu extends L10n {
   String get diagnosticsForAiFailed => 'Не удалось записать: локальная среда не установлена';
 
   @override
+  String get chatSandboxLinkUnavailable =>
+      'В этом сеансе нельзя открыть ссылки sandbox:. Попросите ассистента сохранить файл в текущей рабочей области и указать путь к нему.';
+
+  @override
   String get chatBackgroundTaskNotice => 'Уведомление фоновой задачи';
 
   @override

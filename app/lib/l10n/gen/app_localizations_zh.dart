@@ -6170,6 +6170,9 @@ class L10nZh extends L10n {
   String get diagnosticsForAiFailed => '写不进去：本机运行时还没装好';
 
   @override
+  String get chatSandboxLinkUnavailable => '此会话无法打开 sandbox: 链接。请让助手将文件保存到当前工作区，并提供文件路径。';
+
+  @override
   String get chatBackgroundTaskNotice => '后台任务通知';
 
   @override

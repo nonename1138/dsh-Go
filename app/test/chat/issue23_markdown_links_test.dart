@@ -1,3 +1,4 @@
+import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/state/workspace_state.dart';
 import 'package:dsh_app/ui/chat/artifact_preview.dart';
 import 'package:dsh_app/ui/chat/render/markdown_body.dart';
@@ -187,6 +188,33 @@ void main() {
   );
 
   void tap(WidgetTester tester, String url) => tester.widget<GptMarkdown>(find.byType(GptMarkdown)).onLinkTap!(url, '');
+
+  for (final (target, withSession) in [
+    ('sandbox:/mnt/data/example.pdf', true),
+    ('SANDBOX:/mnt/data/report.html#results', false),
+  ]) {
+    testWidgets('a sandbox artifact explains the missing binding without using the Host: $target', (tester) async {
+      final observer = _Routes();
+      final workspace = MemoryWorkspace(files: {'/mnt/data/example.pdf': 'different file on this Host'});
+      final text = '[artifact]($target)';
+      await tester.pumpWidget(
+        withSession
+            ? scoped(observer, workspace, text)
+            : MaterialApp(
+                theme: buildLightTheme(),
+                navigatorObservers: [observer],
+                home: Scaffold(body: MarkdownBody(text: text, selectable: false)),
+              ),
+      );
+      final count = observer.pushed.length;
+      await tester.tapOnText(find.textRange.ofSubstring('artifact'));
+      await tester.pump();
+      expect(find.text(appL10n.chatSandboxLinkUnavailable), findsOneWidget);
+      expect(observer.pushed.length, count);
+      expect(workspace.calls, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('a bare domain with no such file asks to open the site', (tester) async {
     final observer = _Routes();

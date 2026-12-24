@@ -304,6 +304,13 @@ class MarkdownBody extends StatefulWidget {
       launchUrl(uri, mode: LaunchMode.externalApplication);
       return;
     }
+    // A model sandbox has no file namespace binding to this Host. Never
+    // reinterpret its path as a workspace path or hand it to another app.
+    if (Uri.tryParse(url.trim())?.scheme == 'sandbox') {
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(context.l10n.chatSandboxLinkUnavailable)));
+      return;
+    }
     final scope = MarkdownImageScope.maybeOf(context);
     // `[官网](example.com)`: a site written without https, unless the
     // workspace really has a file by that name.

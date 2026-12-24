@@ -11353,6 +11353,12 @@ abstract class L10n {
   /// **'写不进去：本机运行时还没装好'**
   String get diagnosticsForAiFailed;
 
+  /// No description provided for @chatSandboxLinkUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'此会话无法打开 sandbox: 链接。请让助手将文件保存到当前工作区，并提供文件路径。'**
+  String get chatSandboxLinkUnavailable;
+
   /// No description provided for @chatBackgroundTaskNotice.
   ///
   /// In zh, this message translates to:

@@ -1,4 +1,5 @@
 {
+  "chatSandboxLinkUnavailable": "此会话无法打开 sandbox: 链接。请让助手将文件保存到当前工作区，并提供文件路径。",
   "chatBackgroundTaskNotice": "后台任务通知",
   "chatBackgroundTaskMessage": "后台任务消息",
   "chatHeaderJobs": "{count} 个后台任务",

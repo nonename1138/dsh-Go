@@ -6196,6 +6196,10 @@ class L10nKo extends L10n {
   String get diagnosticsForAiFailed => '저장하지 못했어요: 로컬 런타임이 아직 설치되지 않았어요';
 
   @override
+  String get chatSandboxLinkUnavailable =>
+      '이 세션에서는 sandbox: 링크를 열 수 없습니다. 어시스턴트에게 파일을 현재 작업 공간에 저장하고 경로를 알려 달라고 요청하세요.';
+
+  @override
   String get chatBackgroundTaskNotice => '백그라운드 작업 알림';
 
   @override

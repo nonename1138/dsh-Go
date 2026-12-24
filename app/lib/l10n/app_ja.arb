@@ -1875,6 +1875,7 @@
   "diagnosticsForAiHint": "環境スナップショットをエンジンに書き出し、AIが直接読めるようにします",
   "diagnosticsForAiDone": "診断を書き出しました。AIに「診断を確認して」と伝えてください",
   "diagnosticsForAiFailed": "書き込めませんでした：ローカルランタイムがまだインストールされていません",
+  "chatSandboxLinkUnavailable": "このセッションでは sandbox: リンクを開けません。ファイルをこのワークスペースに保存してパスを知らせるよう、アシスタントに頼んでください。",
   "chatBackgroundTaskNotice": "バックグラウンドタスク通知",
   "chatBackgroundTaskMessage": "バックグラウンドタスクメッセージ",
   "chatHeaderJobs": "バックグラウンドタスク {count}件",

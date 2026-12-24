@@ -3797,6 +3797,7 @@
   "diagnosticsForAiHint": "把环境快照写进引擎，AI 自己读",
   "diagnosticsForAiDone": "已写入诊断，问 AI「看下诊断」就行",
   "diagnosticsForAiFailed": "写不进去：本机运行时还没装好",
+  "chatSandboxLinkUnavailable": "此会话无法打开 sandbox: 链接。请让助手将文件保存到当前工作区，并提供文件路径。",
   "chatBackgroundTaskNotice": "后台任务通知",
   "chatBackgroundTaskMessage": "后台任务消息",
   "chatHeaderJobs": "{count} 个后台任务",

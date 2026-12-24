@@ -6415,6 +6415,10 @@ class L10nEn extends L10n {
   String get diagnosticsForAiFailed => 'Not written: the local runtime is not installed';
 
   @override
+  String get chatSandboxLinkUnavailable =>
+      'This session can’t open sandbox: links. Ask the assistant to save the file in this workspace and share its path.';
+
+  @override
   String get chatBackgroundTaskNotice => 'Background task notice';
 
   @override

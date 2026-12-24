@@ -6180,6 +6180,9 @@ class L10nJa extends L10n {
   String get diagnosticsForAiFailed => '書き込めませんでした：ローカルランタイムがまだインストールされていません';
 
   @override
+  String get chatSandboxLinkUnavailable => 'このセッションでは sandbox: リンクを開けません。ファイルをこのワークスペースに保存してパスを知らせるよう、アシスタントに頼んでください。';
+
+  @override
   String get chatBackgroundTaskNotice => 'バックグラウンドタスク通知';
 
   @override

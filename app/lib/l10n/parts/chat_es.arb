@@ -1,4 +1,5 @@
 {
+  "chatSandboxLinkUnavailable": "Esta sesión no puede abrir enlaces sandbox:. Pide al asistente que guarde el archivo en este espacio de trabajo y te indique su ruta.",
   "chatBackgroundTaskNotice": "Aviso de tarea en segundo plano",
   "chatBackgroundTaskMessage": "Mensaje de tarea en segundo plano",
   "chatHeaderJobs": "{count, plural, one{1 tarea en segundo plano} other{{count} tareas en segundo plano}}",

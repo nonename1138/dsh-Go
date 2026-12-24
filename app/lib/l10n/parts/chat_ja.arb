@@ -1,4 +1,5 @@
 {
+  "chatSandboxLinkUnavailable": "このセッションでは sandbox: リンクを開けません。ファイルをこのワークスペースに保存してパスを知らせるよう、アシスタントに頼んでください。",
   "chatBackgroundTaskNotice": "バックグラウンドタスク通知",
   "chatBackgroundTaskMessage": "バックグラウンドタスクメッセージ",
   "chatHeaderJobs": "バックグラウンドタスク {count}件",

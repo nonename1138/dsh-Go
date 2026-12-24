@@ -6494,6 +6494,10 @@ class L10nEs extends L10n {
   String get diagnosticsForAiFailed => 'No se pudo escribir: el entorno local aún no está instalado';
 
   @override
+  String get chatSandboxLinkUnavailable =>
+      'Esta sesión no puede abrir enlaces sandbox:. Pide al asistente que guarde el archivo en este espacio de trabajo y te indique su ruta.';
+
+  @override
   String get chatBackgroundTaskNotice => 'Aviso de tarea en segundo plano';
 
   @override
