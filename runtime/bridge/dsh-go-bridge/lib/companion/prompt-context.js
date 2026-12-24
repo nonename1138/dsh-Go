@@ -75,9 +75,17 @@ function deviceContextOf(value) {
   return value;
 }
 
+// An old or incomplete Host header is not proof of a fork. Admission remains
+// fail-closed; only an explicit positive marker can explain a refusal as derived.
+export function phoneSessionLineage(header, inherited) {
+  if (header?.isSeeded === false && header.parentSession === undefined && inherited === 0) return 'root';
+  if (header?.isSeeded === true || typeof header?.parentSession === 'string' && header.parentSession.length > 0 ||
+      sequence(inherited) && inherited > 0) return 'derived';
+  return 'unknown';
+}
+
 export function cleanPhoneSession(session) {
-  if (session.header?.isSeeded !== false || session.header.parentSession !== undefined ||
-    session.inheritedEventCount !== 0 || !sequence(session.seq) || typeof session.eventAt !== 'function') return false;
+  if (!adoptablePhoneSession(session)) return false;
   for (let seq = 0; seq < session.seq; seq++) {
     if (!phoneConfigEvents.has(session.eventAt(seq)?.type)) return false;
   }
@@ -85,8 +93,8 @@ export function cleanPhoneSession(session) {
 }
 
 export function adoptablePhoneSession(session) {
-  return session.header?.isSeeded === false && session.header.parentSession === undefined &&
-    session.inheritedEventCount === 0 && sequence(session.seq) && typeof session.eventAt === 'function';
+  return phoneSessionLineage(session.header, session.inheritedEventCount) === 'root' &&
+    sequence(session.seq) && typeof session.eventAt === 'function';
 }
 
 export function validatePhoneBinding(value, { rebind = false } = {}) {
@@ -391,7 +399,13 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
       if (phoneOwnership?.supported !== true) {
         throw new CompanionError(409, 'phone-memory-unsupported', 'Persisted phone session ownership is unavailable');
       }
-      if (!adoptablePhoneSession(current.session)) throw stalePhone();
+      if (!adoptablePhoneSession(current.session)) {
+        const error = stalePhone();
+        if (!ifOwned && !ifUnowned && phoneSessionLineage(current.session.header, current.session.inheritedEventCount) === 'derived') {
+          error.details = { reason: 'derived-session' };
+        }
+        throw error;
+      }
       const ownership = { archiveId: phone.archiveId, controlRevision: phone.controlRevision, historyAfterSeq: phone.historyAfterSeq };
       const persisted = phoneOwnership.read(current.session);
       if (ifUnowned) {

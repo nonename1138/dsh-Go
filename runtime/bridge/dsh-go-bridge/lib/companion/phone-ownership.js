@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CompanionError, fields } from './schema.js';
-import { phoneConfigEvents, validatePhoneBinding } from './prompt-context.js';
+import { adoptablePhoneSession, phoneConfigEvents, phoneSessionLineage, validatePhoneBinding } from './prompt-context.js';
 
 const RECORD = 'plugin:dsh-go/companion-phone-ownership';
 const unsupported = Object.freeze({ supported: false, read: () => undefined,
@@ -33,9 +33,7 @@ const olderInArchive = (phone, known) => known != null && known.archiveId === ph
 // Keep the route's existing event scan separate from first-binding cleanliness,
 // and reuse the validated events for its intervening-model-selection check.
 export function modelRestorationEvents(session) {
-  if (session.header?.isSeeded !== false || session.header.parentSession !== undefined ||
-      session.inheritedEventCount !== 0 || !Number.isSafeInteger(session.seq) || session.seq < 0 ||
-      typeof session.eventAt !== 'function') return;
+  if (!adoptablePhoneSession(session)) return;
   const events = [];
   let ownership = false;
   for (let seq = 0; seq < session.seq; seq++) {
@@ -90,7 +88,7 @@ export async function createCompanionPhoneOwnership(ctx) {
         return value;
       } },
       init: (header, inheritedEventCount) => {
-        const eligible = header.isSeeded === false && header.parentSession === undefined && inheritedEventCount === 0;
+        const eligible = phoneSessionLineage(header, inheritedEventCount) === 'root';
         return { sessionId: header.id, clean: eligible, adoptable: eligible, phone: null };
       },
       apply(state, event) {

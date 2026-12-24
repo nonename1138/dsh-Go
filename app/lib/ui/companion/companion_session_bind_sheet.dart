@@ -1,6 +1,6 @@
 // Picker sheet for binding an existing companion-full session on the active
 // host back into 伙伴小屋. Lists non-blank companion sessions (including archived
-// ones), excludes forks/subagents and sessions bound to another companion.
+// ones), excludes visible child sessions and sessions bound to another companion.
 
 import 'dart:async';
 
@@ -41,10 +41,22 @@ class CompanionBindCandidate {
   }
 }
 
+/// Stale ownership and a derived session share the old Host error code. Only
+/// a Host that has seen the session header can positively identify a fork.
+String companionBindFailureText(L10n l10n, DshRemoteException error) => switch (error.code) {
+  'companion/rebind-unsupported' => l10n.companionBindSessionUnsupported,
+  'companion/session-in-use' => l10n.companionBindSessionInUse,
+  'companion/memory-context-stale' when error.details['reason'] == 'derived-session' =>
+    l10n.companionBindSessionDerived,
+  'companion/memory-context-stale' => l10n.companionBindSessionStale,
+  _ => l10n.companionBindSessionFailed,
+};
+
 /// Discovers existing `dsh-go-companion-full` sessions on [host] that can be
 /// bound to [sourceKey], including archived ones. Excludes blank sessions,
-/// subagents, forks (which cannot own phone memory), and sessions currently
-/// bound to another companion on the same host.
+/// subagents, listed children, and sessions currently bound to another companion.
+/// A seeded copy without a parent ID looks like a root here: only the Host
+/// can decide whether it can be bound, without fetching every session history.
 Future<List<CompanionBindCandidate>> loadCompanionBindCandidates({
   required DshClient client,
   required HostRef host,

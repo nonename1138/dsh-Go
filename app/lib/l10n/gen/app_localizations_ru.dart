@@ -11672,6 +11672,14 @@ class L10nRu extends L10n {
   String get companionBindSessionDone => 'Переключено обратно на этот чат.';
 
   @override
+  String get companionBindSessionDerived =>
+      'Этот чат унаследовал историю другого чата. Его нельзя привязать. Выберите исходный чат.';
+
+  @override
+  String get companionBindSessionStale =>
+      'Сейчас этот чат нельзя привязать. Выберите исходный чат. Если его привязка изменилась, обновите список и повторите попытку.';
+
+  @override
   String get companionBindSessionUnsupported =>
       'Движок на этом хосте слишком старый для привязки старого чата. Сначала обнови хост.';
 

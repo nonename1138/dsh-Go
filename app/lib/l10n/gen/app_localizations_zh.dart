@@ -10663,6 +10663,12 @@ class L10nZh extends L10n {
   String get companionBindSessionDone => '已经切回这段对话啦。';
 
   @override
+  String get companionBindSessionDerived => '这段会话继承了另一段会话的记录，不能绑定。请选择原会话。';
+
+  @override
+  String get companionBindSessionStale => '这段会话目前不能绑定。请确认选的是原会话；如果绑定状态已改变，请刷新后再试。';
+
+  @override
   String get companionBindSessionUnsupported => '这台主机的引擎版本太旧，先升级主机再绑定旧会话吧。';
 
   @override

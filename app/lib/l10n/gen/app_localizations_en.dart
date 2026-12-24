@@ -11186,6 +11186,14 @@ class L10nEn extends L10n {
   String get companionBindSessionDone => 'Switched back to that chat.';
 
   @override
+  String get companionBindSessionDerived =>
+      'This chat inherited another chat’s history and can’t be bound. Select the original chat.';
+
+  @override
+  String get companionBindSessionStale =>
+      'This chat can’t be bound right now. Select the original chat, or refresh and try again if its binding changed.';
+
+  @override
   String get companionBindSessionUnsupported =>
       'This host engine is too old to rebind an existing chat. Update the host first.';
 

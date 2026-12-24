@@ -876,6 +876,11 @@ DshRemoteException companionHttpError(String path, DshHttpResponse response) {
   return DshRemoteException(
     code ?? 'companion/http-${response.statusCode}',
     asString(error?['message']) ?? '$path: HTTP ${response.statusCode}',
-    {'route': path, 'status': response.statusCode},
+    {
+      'route': path,
+      'status': response.statusCode,
+      if (code == 'companion/memory-context-stale' && asMap(error?['details'])?['reason'] == 'derived-session')
+        'reason': 'derived-session',
+    },
   );
 }

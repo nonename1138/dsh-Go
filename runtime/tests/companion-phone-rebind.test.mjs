@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createCompanionRoutes } from '../bridge/dsh-go-bridge/lib/companion/routes.js';
-import { createCompanionPromptContext, FULL_PRESET } from '../bridge/dsh-go-bridge/lib/companion/prompt-context.js';
+import { adoptablePhoneSession, createCompanionPromptContext, FULL_PRESET, phoneSessionLineage } from '../bridge/dsh-go-bridge/lib/companion/prompt-context.js';
 import { modelRestorationEvents } from '../bridge/dsh-go-bridge/lib/companion/phone-ownership.js';
 
 const ROOT = '/dsh-go/v1/companion';
@@ -174,6 +174,23 @@ test('rebindPhone adopts a dirty pre-1.7.0 session while ordinary bind/prepare s
   assert.equal(afterRestart.memoryMode, 'phone');
 });
 
+test('only explicit ancestry markers describe a derived session; an unknown shape cannot be adopted', () => {
+  const read = () => assert.fail('classifying ancestry must not read history');
+  for (const [header, inherited, kind] of [
+    [{ isSeeded: false }, 0, 'root'],
+    [{ isSeeded: true }, 0, 'derived'],
+    [{ isSeeded: false, parentSession: 'original' }, 0, 'derived'],
+    [{ isSeeded: false }, 2, 'derived'],
+    [{}, 0, 'unknown'],
+    [{ isSeeded: false, parentSession: null }, 0, 'unknown'],
+    [{ isSeeded: false }, undefined, 'unknown'],
+  ]) {
+    assert.equal(phoneSessionLineage(header, inherited), kind);
+    assert.equal(adoptablePhoneSession({ header, inheritedEventCount: inherited, seq: 0, eventAt: read }), kind === 'root');
+  }
+  assert.equal(adoptablePhoneSession({ header: { isSeeded: false }, inheritedEventCount: 0, seq: -1, eventAt: read }), false);
+});
+
 test('rebindPhone rejects forks, seeded sessions, non-companion presets, non-owners, and backward revisions', async t => {
   const fork = makeSession('forked-room', {
     parentSession: 'legacy-room',
@@ -210,6 +227,7 @@ test('rebindPhone rejects forks, seeded sessions, non-companion presets, non-own
     const res = await f.request('phone-memory/rebind', { body: { sessionId: rejectedId, archiveId: 'a', controlRevision: 1, historyAfterSeq: 0 } });
     assert.equal(res.status, 409);
     assert.equal(res.body.error.code, 'companion/memory-context-stale');
+    assert.deepEqual(res.body.error.details, { reason: 'derived-session' });
   }
 
   // Rebind roomA at rev 2, then roomB advances archive to rev 3 -> roomA becomes stale,
@@ -227,6 +245,7 @@ test('rebindPhone rejects forks, seeded sessions, non-companion presets, non-own
   const backward = await f.request('phone-memory/rebind', { body: { sessionId: 'room-a', archiveId: 'arc', controlRevision: 2, historyAfterSeq: 4 } });
   assert.equal(backward.status, 409);
   assert.equal(backward.body.error.code, 'companion/memory-context-stale');
+  assert.equal(backward.body.error.details, undefined, 'revision conflicts are not forks');
 
   const forward = await f.request('phone-memory/rebind', { body: { sessionId: 'room-a', archiveId: 'arc', controlRevision: 3, historyAfterSeq: 9 } });
   assert.equal(forward.status, 200);

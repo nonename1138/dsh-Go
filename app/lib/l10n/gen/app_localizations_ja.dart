@@ -10682,6 +10682,12 @@ class L10nJa extends L10n {
   String get companionBindSessionDone => 'このチャットに切り替えたよ。';
 
   @override
+  String get companionBindSessionDerived => 'この会話は別の会話の履歴を引き継いでいるため、紐付けできません。元の会話を選んでください。';
+
+  @override
+  String get companionBindSessionStale => '現在この会話は紐付けできません。元の会話を選んでください。紐付け状態が変わった場合は、更新して再試行してください。';
+
+  @override
   String get companionBindSessionUnsupported => 'このホストのエンジンはバージョンが古いため、既存セッションの紐づけに対応していません。先にホストを更新してください。';
 
   @override

@@ -3259,6 +3259,8 @@
   "companionBindSessionConfirmBody": "ルームは「{title}」に切り替わって会話を続け、現在のチャットはホスト上にアーカイブ保存されます。以前彼女に忘れてもらったことがあっても、古いチャットに書かれていた内容はそのまま残ります。",
   "companionBindSessionConfirmAction": "紐づける",
   "companionBindSessionDone": "このチャットに切り替えたよ。",
+  "companionBindSessionDerived": "この会話は別の会話の履歴を引き継いでいるため、紐付けできません。元の会話を選んでください。",
+  "companionBindSessionStale": "現在この会話は紐付けできません。元の会話を選んでください。紐付け状態が変わった場合は、更新して再試行してください。",
   "companionBindSessionUnsupported": "このホストのエンジンはバージョンが古いため、既存セッションの紐づけに対応していません。先にホストを更新してください。",
   "companionBindSessionInUse": "このチャットはすでに別のコンパニオンに紐づけられています。",
   "companionBindSessionFailed": "紐づけられませんでした。後でもう一度お試しください。",

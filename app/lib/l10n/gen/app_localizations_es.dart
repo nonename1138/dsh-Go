@@ -11326,6 +11326,14 @@ class L10nEs extends L10n {
   String get companionBindSessionDone => 'Ya volviste a esa conversación.';
 
   @override
+  String get companionBindSessionDerived =>
+      'No se puede vincular este chat porque heredó el historial de otro. Selecciona el chat original.';
+
+  @override
+  String get companionBindSessionStale =>
+      'Ahora no se puede vincular este chat. Selecciona el chat original o, si ha cambiado su vinculación, actualiza y vuelve a intentarlo.';
+
+  @override
   String get companionBindSessionUnsupported =>
       'El motor de este host es demasiado antiguo para vincular una sesión existente. Actualiza el host primero.';
 

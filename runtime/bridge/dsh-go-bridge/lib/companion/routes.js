@@ -290,7 +290,10 @@ export function createCompanionRoutes({ send, store = createCompanionStore(), si
         if (isRecall && !failure.code.startsWith("companion/recall-")) {
           failure = recallError(failure.status, failure.code.slice("companion/".length), failure.message);
         }
-        if (!res.destroyed) send(res, failure.status, { error: { code: failure.code, message: failure.message } });
+        // Do not serialize arbitrary exception details or any session/owner identifiers.
+        const derived = failure.code === 'companion/memory-context-stale' && failure.details?.reason === 'derived-session';
+        if (!res.destroyed) send(res, failure.status, { error: { code: failure.code, message: failure.message,
+          ...(derived ? { details: { reason: 'derived-session' } } : {}) } });
       }
       return true;
     },

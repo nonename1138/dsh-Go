@@ -19679,6 +19679,18 @@ abstract class L10n {
   /// **'已经切回这段对话啦。'**
   String get companionBindSessionDone;
 
+  /// No description provided for @companionBindSessionDerived.
+  ///
+  /// In zh, this message translates to:
+  /// **'这段会话继承了另一段会话的记录，不能绑定。请选择原会话。'**
+  String get companionBindSessionDerived;
+
+  /// No description provided for @companionBindSessionStale.
+  ///
+  /// In zh, this message translates to:
+  /// **'这段会话目前不能绑定。请确认选的是原会话；如果绑定状态已改变，请刷新后再试。'**
+  String get companionBindSessionStale;
+
   /// No description provided for @companionBindSessionUnsupported.
   ///
   /// In zh, this message translates to:

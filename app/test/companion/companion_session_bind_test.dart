@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dsh_app/companion/companion_pack.dart' show companionBundledCharacterKey;
 import 'package:dsh_app/companion/companion_state.dart';
@@ -163,6 +164,37 @@ Future<void> _rpcReply(HttpRequest request, Map<String, Object?>? body, Object? 
 });
 
 void main() {
+  test('manual binding explains known ancestry without misclassifying stale ownership', () {
+    DshRemoteException refusal(Map<String, Object?> details, {String code = 'companion/memory-context-stale'}) =>
+        companionHttpError(
+          '/phone-memory/rebind',
+          DshHttpResponse(
+            409,
+            'application/json',
+            Uint8List.fromList(
+              utf8.encode(
+                jsonEncode({
+                  'error': {'code': code, 'details': details},
+                }),
+              ),
+            ),
+          ),
+        );
+    expect(
+      companionBindFailureText(appL10n, refusal({'reason': 'derived-session'})),
+      appL10n.companionBindSessionDerived,
+    );
+    for (final hints in [
+      <String, Object?>{},
+      {'reason': 'future'},
+      {'reason': 5},
+    ]) {
+      expect(companionBindFailureText(appL10n, refusal(hints)), appL10n.companionBindSessionStale);
+    }
+    final wrongCode = refusal({'reason': 'derived-session'}, code: 'companion/session-in-use');
+    expect(wrongCode.details.containsKey('reason'), isFalse);
+    expect(companionBindFailureText(appL10n, wrongCode), appL10n.companionBindSessionInUse);
+  });
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   group('CompanionSessions.bindExistingForCharacter', () {

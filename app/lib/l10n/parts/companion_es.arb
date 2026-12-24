@@ -858,6 +858,8 @@
   "companionBindSessionConfirmBody": "La sala cambiará a «{title}» y archivará la conversación actual en el host. Si le pediste olvidar algo antes, lo que ya estaba escrito en la conversación antigua seguirá allí.",
   "companionBindSessionConfirmAction": "Vincular",
   "companionBindSessionDone": "Ya volviste a esa conversación.",
+  "companionBindSessionDerived": "No se puede vincular este chat porque heredó el historial de otro. Selecciona el chat original.",
+  "companionBindSessionStale": "Ahora no se puede vincular este chat. Selecciona el chat original o, si ha cambiado su vinculación, actualiza y vuelve a intentarlo.",
   "companionBindSessionUnsupported": "El motor de este host es demasiado antiguo para vincular una sesión existente. Actualiza el host primero.",
   "companionBindSessionInUse": "Esa conversación ya está vinculada a otro compañero.",
   "companionBindSessionFailed": "No se pudo vincular. Inténtalo de nuevo más tarde."

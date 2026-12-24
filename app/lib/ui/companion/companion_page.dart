@@ -4585,11 +4585,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       await _attachment.bindExistingSession(picked.sessionId);
     } on DshRemoteException catch (error) {
       if (!mounted || !current()) return;
-      _notice(switch (error.code) {
-        'companion/rebind-unsupported' => l10n.companionBindSessionUnsupported,
-        'companion/session-in-use' => l10n.companionBindSessionInUse,
-        _ => l10n.companionBindSessionFailed,
-      });
+      _notice(companionBindFailureText(l10n, error));
       return;
     } on Object {
       if (mounted && current()) _notice(l10n.companionBindSessionFailed);

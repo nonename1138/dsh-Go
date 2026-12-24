@@ -10708,6 +10708,12 @@ class L10nKo extends L10n {
   String get companionBindSessionDone => '이 대화로 돌아왔어요.';
 
   @override
+  String get companionBindSessionDerived => '이 대화는 다른 대화의 기록을 이어받았으므로 연결할 수 없습니다. 원래 대화를 선택하세요.';
+
+  @override
+  String get companionBindSessionStale => '지금은 이 대화를 연결할 수 없습니다. 원래 대화를 선택하세요. 연결 상태가 변경되었다면 새로 고친 후 다시 시도하세요.';
+
+  @override
   String get companionBindSessionUnsupported => '이 호스트 엔진 버전이 오래되어 기존 세션을 연결할 수 없어요. 먼저 호스트를 업데이트해 주세요.';
 
   @override

@@ -1447,6 +1447,8 @@
   },
   "companionBindSessionConfirmAction": "Bind",
   "companionBindSessionDone": "Switched back to that chat.",
+  "companionBindSessionDerived": "This chat inherited another chat’s history and can’t be bound. Select the original chat.",
+  "companionBindSessionStale": "This chat can’t be bound right now. Select the original chat, or refresh and try again if its binding changed.",
   "companionBindSessionUnsupported": "This host engine is too old to rebind an existing chat. Update the host first.",
   "companionBindSessionInUse": "That chat is already bound to another companion.",
   "companionBindSessionFailed": "Couldn’t bind that chat. Try again later."
