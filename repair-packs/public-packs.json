@@ -1,0 +1,142 @@
+{
+  "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+  "source": "https://github.com/ccch1mneyyy/dsh-Go",
+  "archives": {
+    "dsh-go-v2.3.3-2046": {
+      "filename": "dsh-go-v2.3.3-2046.zip",
+      "sha256": "93321ef88cb89fa4c82175b6b18dec51cb09f5971d3744fc7a2d29b4ef351c18",
+      "bytes": 50172,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "8d4aa3d590fcd7544dfca3d77dff4e45bf40d336",
+      "entries": [
+        "2046"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/2046.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-3422": {
+      "filename": "dsh-go-v2.3.3-3422.zip",
+      "sha256": "957903fff8a0aa813696eb45837ad71df7e2f57a967269da78721e85515130a8",
+      "bytes": 47693,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "7e0b470c6b8489b37665712fd80f9f3daee2f4ef",
+      "entries": [
+        "3422"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/3422.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-3950": {
+      "filename": "dsh-go-v2.3.3-3950.zip",
+      "sha256": "0993a76f98a69fbd786aa96aadeea33a22896132a3a2bfad825ad0fac7d0d39b",
+      "bytes": 50615,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "62d5dee55398492a833854dbb1d5cd99e1276060",
+      "entries": [
+        "3950"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/3950.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-4031-delete": {
+      "filename": "dsh-go-v2.3.3-4031-delete.zip",
+      "sha256": "2af098c4bfa45fa5c7c7e9c2a2310015976fbe7cad4d5aee49834985806a564c",
+      "bytes": 55990,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "bfbb35a4a92a5e7e1855e163b5495ad0f2ab8a8f",
+      "entries": [
+        "4031-delete"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/4031-delete.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-4186": {
+      "filename": "dsh-go-v2.3.3-4186.zip",
+      "sha256": "f68152f6749acf2b2dc1e4da0393129a849da5711f13028d46e8240264562f54",
+      "bytes": 52757,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "b4d7603906d14fbcb0ab84460a3e314d479923e7",
+      "entries": [
+        "4186"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/4186.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-4354": {
+      "filename": "dsh-go-v2.3.3-4354.zip",
+      "sha256": "21adb245ecde208d350e1b8fc6bb0b56861c99c5ac461cccfa5c80f78dc4a03f",
+      "bytes": 49695,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "9802ecd38b5fe7a5d0ee3a9bd268182c3d4f0343",
+      "entries": [
+        "4354"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/4354.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-wave4": {
+      "filename": "dsh-go-v2.3.3-wave4.zip",
+      "sha256": "97e67de93d612cf819e79b48ce40975b0f1b2474ce4a33957aa0ed97e7a1340b",
+      "bytes": 75863,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "16ef1ad12ad90a60c5ba0fca9e42cf183e3c99e2",
+      "entries": [
+        "2046",
+        "3422",
+        "3950",
+        "4031-delete",
+        "4186",
+        "4354"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/2046.patch",
+        "patches/3422.patch",
+        "patches/3950.patch",
+        "patches/4031-delete.patch",
+        "patches/4186.patch",
+        "patches/4354.patch"
+      ]
+    }
+  }
+}
