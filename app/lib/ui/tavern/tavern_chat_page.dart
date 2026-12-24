@@ -56,6 +56,7 @@ import '../../tavern/tavern_sprites.dart';
 import '../../usage/usage_stats.dart';
 import '../bots/bot_chat_kit.dart';
 import '../chat/composer.dart';
+import '../chat/draft_suggestion.dart';
 import '../chat/render/markdown_body.dart';
 import '../chat/voice/voice_controller.dart';
 import '../chat/widgets/notice_row.dart';
@@ -1411,10 +1412,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// One of the director's suggestions, into the box to change and send (or
   /// not); never sent for you.
   void _suggest(String text) {
-    _input.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
+    applyDraftSuggestion(_input, text);
     _scaffold.currentState?.closeEndDrawer();
     _focus.requestFocus();
   }
@@ -1563,10 +1561,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   }
 
   void _editQuick(String text) {
-    _input.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
+    applyDraftSuggestion(_input, text);
     _focus.requestFocus();
   }
 

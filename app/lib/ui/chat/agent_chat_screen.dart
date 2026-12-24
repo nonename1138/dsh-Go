@@ -77,6 +77,7 @@ import 'chat_chrome.dart';
 import 'chat_header.dart';
 import 'chat_list.dart' show StatusBarTop;
 import 'composer.dart';
+import 'draft_suggestion.dart';
 import 'dock/dock_stack.dart' show dockFoldedProvider;
 import 'mention/mention_controller.dart';
 import 'mention/mention_picker.dart';
@@ -287,10 +288,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
 
   /// A suggestion goes into the composer, as on DSH's new chat.
   void _suggest(String prompt) {
-    _input.value = TextEditingValue(
-      text: prompt,
-      selection: TextSelection.collapsed(offset: prompt.length),
-    );
+    applyDraftSuggestion(_input, prompt);
     _focus.requestFocus();
   }
 

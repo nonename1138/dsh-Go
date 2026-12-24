@@ -510,6 +510,30 @@ void main() {
       expect(field.controller!.text, defaultSuggestions.first.prompt);
     });
 
+    testWidgets('#1788 new chat suggestion keeps selected text and is safe on a repeat tap', (tester) async {
+      final harness = ChatHarness();
+      await pumpScreen(tester, harness);
+      final field = find.byType(TextField);
+      final draft = '我的草稿🙂\n保留每个字';
+      await tester.enterText(field, draft);
+      final controller = tester.widget<TextField>(field).controller!;
+      controller.selection = TextSelection(baseOffset: 0, extentOffset: draft.length);
+      await tester.pump();
+      final card = find.text(defaultSuggestions.first.label);
+      await tester.ensureVisible(card);
+      await tester.tap(card);
+      await pumpFrames(tester);
+      final combined = '$draft\n\n${defaultSuggestions.first.prompt}';
+      expect(controller.text, combined);
+      expect(harness.sessions.creates, 0);
+      await tester.ensureVisible(card);
+      await tester.tap(card);
+      await pumpFrames(tester);
+      expect(controller.text, combined, reason: 'a repeat tap must not duplicate the appended suggestion');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 500));
+    });
+
     testWidgets('first send creates, selects, then sends', (tester) async {
       final harness = ChatHarness(created: 'fresh');
       await pumpScreen(tester, harness);

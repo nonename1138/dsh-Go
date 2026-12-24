@@ -110,6 +110,7 @@ import 'chat_chrome.dart';
 import 'chat_header.dart';
 import 'chat_list.dart';
 import 'composer.dart';
+import 'draft_suggestion.dart';
 import 'composer_toast.dart';
 import 'reply_feel.dart';
 import 'dock/chat_dock.dart';
@@ -1813,10 +1814,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   }
 
   void _onSuggestion(ChatSuggestion suggestion) {
-    _input.value = TextEditingValue(
-      text: suggestion.prompt,
-      selection: TextSelection.collapsed(offset: suggestion.prompt.length),
-    );
+    applyDraftSuggestion(_input, suggestion.prompt);
     _focus.requestFocus();
   }
 

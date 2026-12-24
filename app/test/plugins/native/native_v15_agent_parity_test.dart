@@ -34,6 +34,7 @@ import 'package:dsh_app/ui/chat/agent_chat_list.dart';
 import 'package:dsh_app/ui/chat/agent_chat_screen.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/chat/diff_page.dart';
+import 'package:dsh_app/ui/chat/empty_actions.dart' show SuggestionCard;
 import 'package:dsh_app/ui/chat/mention/mention_picker.dart';
 import 'package:dsh_app/ui/chat/slash_palette.dart';
 import 'package:dsh_app/ui/chat/turn_summary.dart';
@@ -432,6 +433,31 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     clearNativeFenceCache();
+  });
+
+  testWidgets('#1788 external agent starter also keeps unsent text', (tester) async {
+    usePhoneView(tester);
+    mockClipboard(tester);
+    final chat = _ScriptedAgentChat(_agentView('codex', sessionId: null));
+    await tester.pumpWidget(testApp(
+      const AgentChatScreen(),
+      overrides: _agentOverrides(chat: chat, backendId: 'codex'),
+    ));
+    await pumpFrames(tester);
+    final field = find.byType(TextField);
+    const draft = '外部引擎草稿🙂';
+    await tester.enterText(field, draft);
+    await tester.pump();
+    final card = find.byType(SuggestionCard).first;
+    final prompt = tester.widget<SuggestionCard>(card).suggestion.prompt;
+    expect(prompt, isNotEmpty);
+    await tester.ensureVisible(card);
+    await tester.tap(card);
+    await pumpFrames(tester);
+    expect(tester.widget<TextField>(field).controller!.text, '$draft\n\n$prompt');
+    expect(chat.sentMessages, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 500));
   });
 
   group('Backend filtering across Claude, Codex, and ACP', () {

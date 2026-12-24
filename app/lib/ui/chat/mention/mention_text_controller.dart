@@ -71,6 +71,19 @@ class MentionTextController extends TextEditingController {
     _incoming = null;
   }
 
+  /// Appends a known suffix without reinterpreting the current selection as a
+  /// replacement, keeping previously picked tokens exactly as they were.
+  void appendDraftText(String suffix) {
+    if (suffix.isEmpty) return;
+    final before = text;
+    final next = before + suffix;
+    _replaceTokens(next, before.length, before.length, suffix);
+    super.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+  }
+
   @override
   set value(TextEditingValue next) {
     final prev = super.value;

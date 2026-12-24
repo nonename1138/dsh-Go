@@ -92,6 +92,21 @@ void main() {
     expect(find.widgetWithText(TextField, '*坐到壁炉边*'), findsOneWidget);
   });
 
+  testWidgets('#1788 editing a quick reply keeps the current draft', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      TavernQuickReplies.key: ['外面怎么了？'],
+    });
+    final tavern = _tavern();
+    final chat = await tavern.createChat('sample-innkeeper');
+    await _open(tester, tavern, TavernChatPage(chatId: chat));
+    final field = find.byType(TextField);
+    await tester.enterText(field, '另一个故事草稿');
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byKey(const ValueKey('tavern-qr-0')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, '另一个故事草稿\n\n外面怎么了？');
+  });
+
   testWidgets('全部 shows every quick reply whole: a tap sends, the pencil fills the box', (tester) async {
     const long = '我把湿透的外套挂在门边，抖掉帽檐上的雨水，然后走到柜台前，问她今晚还有没有空房。';
     SharedPreferences.setMockInitialValues({

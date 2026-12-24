@@ -193,6 +193,19 @@ void main() {
     expect(find.byKey(const ValueKey('tavern-directed-0')), findsNothing);
   });
 
+  testWidgets('#1788 a director suggestion appends without discarding the story draft', (tester) async {
+    final tavern = _Directed((chat) => _view(chat, success: _run('r0', beat: '让她提起楼上的客人')));
+    final chat = await _openChat(tester, tavern);
+    final before = (await tester.runAsync(() => tavern.path(chat)))!.length;
+    final field = find.byType(TextField);
+    await tester.enterText(field, '我想先问天气');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tavern-directed-0')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, '我想先问天气\n\n问她楼上那间房');
+    expect((await tester.runAsync(() => tavern.path(chat)))!.length, before);
+  });
+
   testWidgets("a long press on the director's suggestion sends it as it is", (tester) async {
     final tavern = _Directed((chat) => _view(chat, success: _run('r0', beat: '让她提起楼上的客人')));
     final chat = await _openChat(tester, tavern);
