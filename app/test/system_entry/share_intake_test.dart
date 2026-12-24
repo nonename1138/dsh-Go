@@ -104,6 +104,36 @@ void main() {
     });
   });
 
+  group('appLinkToOpen', () {
+    const shareCode = 'dshgo://share/plugin?p=abc.def12345';
+    const hosted = 'https://go.chimneys.ai/c/Ab3dE5gH9k#k=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    const file = SharedFile(path: '/p/一 份.dshgo', name: '一 份.dshgo');
+
+    test('a lone share file opens as a file URI, regardless of accompanying text', () {
+      expect(const IncomingShare(files: [file], text: hosted).appLinkToOpen, Uri.file(file.path));
+    });
+
+    test('hosted replay takes precedence over a share link, independent of text order', () {
+      for (final text in ['$shareCode $hosted', '$hosted $shareCode']) {
+        expect(IncomingShare(text: text).appLinkToOpen, Uri.parse(hosted));
+      }
+      expect(const IncomingShare(text: shareCode).appLinkToOpen, ShareLink.find(shareCode)!.appLink);
+    });
+
+    test('ordinary text, mixed attachments or a skipped item stay with the receiving shell', () {
+      const photo = SharedFile(path: '/p/p.jpg', name: 'p.jpg');
+      for (final arrival in [
+        const IncomingShare(text: 'plain text'),
+        const IncomingShare(text: 'https://example.com/post'),
+        const IncomingShare(text: hosted, files: [photo]),
+        const IncomingShare(text: hosted, files: [file, photo]),
+        const IncomingShare(text: shareCode, skipped: [SkippedShare(ShareSkipReason.unreadable)]),
+      ]) {
+        expect(arrival.appLinkToOpen, isNull);
+      }
+    });
+  });
+
   group('ShareIntake', () {
     test('holds arrivals until the first listener and says ready once', () async {
       final calls = <String>[];

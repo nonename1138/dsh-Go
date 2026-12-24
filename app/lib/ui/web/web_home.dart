@@ -326,16 +326,8 @@ class _WebEntryHostState extends ConsumerState<WebEntryHost> {
 
   Future<void> _onShare(IncomingShare share) async {
     // Share codes and links open their native pages, as on the native home.
-    if (share.shareCodeFile case final file?) {
-      ref.read(appLinksProvider).add(Uri.file(file.path));
-      return;
-    }
-    if (share.hostedLink case final link?) {
+    if (share.appLinkToOpen case final link?) {
       ref.read(appLinksProvider).add(link);
-      return;
-    }
-    if (share.shareLink case final link?) {
-      ref.read(appLinksProvider).add(link.appLink);
       return;
     }
     // Read now on Android, where the native cache can drop what waits unread; read

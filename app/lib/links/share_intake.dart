@@ -4,10 +4,9 @@
 // share/SharePlugin.kt (MethodChannel `dsh/share`), which copies the files
 // into the app cache first (photos scaled like the composer's own picker).
 //
-// Where a share goes is decided in lib/ui/shell/system_entry_host.dart: a
+// IncomingShare.appLinkToOpen routes common links in both shells: a
 // lone `.dshgo` file or a share link to the share-code importer, a hosted
-// conversation link to its replay, everything else into a new conversation's
-// composer (lib/state/compose_inbox.dart).
+// conversation link to its replay. Other arrivals stay with each shell.
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -86,6 +85,14 @@ class IncomingShare {
         ? body.replaceAll(RegExp(r'[。！？；，、（）【】「」“”‘’]'), ' ')
         : body;
     return ShareLink.find(input);
+  }
+
+  /// What both the native and web shells should open instead of composing
+  /// a message. A hosted conversation takes priority over a share code if
+  /// a forwarded message contains both.
+  Uri? get appLinkToOpen {
+    if (shareCodeFile case final file?) return Uri.file(file.path);
+    return hostedLink ?? shareLink?.appLink;
   }
 
   /// What goes into the composer: the text, and over a bare link the page
