@@ -28,11 +28,14 @@ import 'package:dsh_app/ui/chat/agent_chat_screen.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/remote/agent_scan_widgets.dart';
 import 'package:dsh_app/ui/remote/agent_settings_page.dart';
-import 'package:dsh_app/ui/remote/agent_sign_in_page.dart' show AgentRowSpinner;
+import 'package:dsh_app/state/terminal_state.dart';
+import 'package:dsh_app/ui/terminal/terminal_page.dart';
+import 'package:dsh_app/ui/remote/agent_sign_in_page.dart' show AgentCommandBox, AgentRowSpinner;
 import 'package:dsh_app/ui/remote/agents_page.dart';
 import 'package:dsh_app/ui/shell/drawer/agent_session_list.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -40,6 +43,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat/support/harness.dart' show FakeSessions, NoLocalEngine, TestSettings, testTheme;
+import '../terminal/support.dart' show FakeTerminalBackend;
 import 'support.dart';
 
 class _FakeScanCarrier extends DshCarrier {
@@ -657,6 +661,61 @@ void main() {
       await tester.pumpAndSettle();
       expect(carrier.calls.length, greaterThan(beforeRescan));
       expect(carrier.calls.last.$2['refresh'], isTrue);
+    });
+
+    for (final stale in [false, true]) {
+      testWidgets('agent install hint copies only the command, not its label (stale=$stale)', (tester) async {
+        useDesktop(tester, const Size(390, 844));
+        final carrier = _FakeScanCarrier((_, __) async => RpcOk({
+          'backends': [
+            {
+              'id': 'acp:opencode', 'label': 'OpenCode', 'kind': 'acp', 'installed': false,
+              'status': stale ? 'broken' : 'not-installed', 'stale': stale,
+              'hint': 'Install OpenCode: npm i -g opencode-ai',
+            },
+          ],
+          'live': <Object?>[],
+        }));
+        final terminal = FakeTerminalBackend();
+        String? copied;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+          return null;
+        });
+        addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+        await tester.pumpWidget(_wrapApp(const AgentSettingsPage(backendId: 'acp:opencode'), [
+          ..._baseOverrides(carrier),
+          hostTerminalsProvider.overrideWith((ref) async => true),
+          terminalBackendProvider.overrideWith((ref, owner) => terminal), // no shell process or network.
+        ]));
+        await tester.pumpAndSettle();
+        final box = find.byType(AgentCommandBox);
+        expect(tester.widget<AgentCommandBox>(box).command, 'npm i -g opencode-ai');
+        final text = find.descendant(of: box, matching: find.byType(Icon)).first;
+        await tester.ensureVisible(text); await tester.tap(text); await tester.pump();
+        expect(copied, 'npm i -g opencode-ai');
+        final prefill = find.descendant(of: box, matching: find.text('在终端运行'));
+        await tester.ensureVisible(prefill); await tester.tap(prefill);
+        await tester.pump(); await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.widget<TerminalPage>(find.byType(TerminalPage)).input, 'npm i -g opencode-ai');
+        expect(carrier.calls.where((call) => call.$2['op'] == 'install'), isEmpty);
+      });
+    }
+
+    testWidgets('a prose-only install hint remains selectable without offering to run it', (tester) async {
+      useDesktop(tester, const Size(390, 844));
+      const hint = 'Read the local setup guide and sign in to the CLI.';
+      final carrier = _FakeScanCarrier((_, __) async => const RpcOk({
+        'backends': [
+          {'id': 'acp:custom-guide', 'label': 'Custom CLI', 'kind': 'acp', 'installed': false, 'status': 'not-installed', 'hint': hint},
+        ],
+        'live': <Object?>[],
+      }));
+      await tester.pumpWidget(_wrapApp(const AgentSettingsPage(backendId: 'acp:custom-guide'), _baseOverrides(carrier)));
+      await tester.pumpAndSettle();
+      expect(find.byWidgetPredicate((w) => w is SelectableText && w.data == hint), findsOneWidget);
+      expect(find.byType(AgentCommandBox), findsNothing);
+      expect(carrier.calls.where((call) => call.$2['op'] == 'install'), isEmpty);
     });
 
     testWidgets('AgentSettingsPage supports custom CLI path override and reset', (tester) async {

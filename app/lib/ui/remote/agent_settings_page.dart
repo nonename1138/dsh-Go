@@ -279,10 +279,10 @@ class _AgentSettingsPageState extends ConsumerState<AgentSettingsPage> {
                 )
               else if (isStale) ...[
                 FeatureNote(backend.diagnostic ?? l10n.agentSettingsUpdateHint),
-                if (backend.hint case final hint? when hint.isNotEmpty)
+                if (backend.setupGuide case final guide?)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    child: AgentCommandBox(command: hint),
+                    child: _AgentSetupGuide(guide: guide),
                   ),
               ] else if (backend.isNeedsComponent && canInstall)
                 ListPageCard(
@@ -316,10 +316,10 @@ class _AgentSettingsPageState extends ConsumerState<AgentSettingsPage> {
                 )
               else if (!showBrokenCard && !backend.isChecking) ...[
                 FeatureNote(l10n.agentBackendHowToInstall(backend.label)),
-                if (backend.hint case final hint? when hint.isNotEmpty)
+                if (backend.setupGuide case final guide?)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    child: AgentCommandBox(command: hint),
+                    child: _AgentSetupGuide(guide: guide),
                   ),
               ],
               if (!showBrokenCard && !backend.isChecking && !isStale) FeatureNote(l10n.agentsAfterInstall),
@@ -540,4 +540,19 @@ class _NewChatDefaults extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Instructions stay visible, but only an explicit command gets the terminal action.
+class _AgentSetupGuide extends StatelessWidget {
+  const _AgentSetupGuide({required this.guide});
+  final AgentSetupGuide guide;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (guide.command case final command?) AgentCommandBox(command: command),
+      if (guide.note case final note?) SelectableText(note, style: Theme.of(context).textTheme.bodySmall),
+    ],
+  );
 }

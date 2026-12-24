@@ -49,6 +49,34 @@ class _RemoteCarrier extends DshCarrier {
 }
 
 void main() {
+  group('legacy Host installation hints', () {
+    AgentSetupGuide? parse(String? hint) => AgentBackendInfo.fromJson({'id': 'fixture', 'hint': hint}).setupGuide;
+    for (final item in [
+      ('OpenCode', 'opencode-ai'), ('Gemini CLI', '@google/gemini-cli'), ('Qwen Code', '@qwen-code/qwen-code'),
+      ('DSH', '@deepseek-ai/dsh'),
+    ]) {
+      test(item.$1, () {
+        final command = 'npm i -g ${item.$2}';
+        expect(parse('Install ${item.$1}: $command'), (command: command, note: null));
+        expect(parse(command), (command: command, note: null));
+      });
+    }
+    test('multiple packages keep the following sign-in prose out of the command', () {
+      const command = 'npm i -g @earendil-works/pi-coding-agent pi-acp';
+      const note = 'Run `pi` to sign in.';
+      expect(parse('Install Pi and its ACP adapter: $command. $note'), (command: command, note: note));
+    });
+    test('unknown or multiline guides stay complete, never terminal input', () {
+      for (final note in [
+        'Install the Antigravity CLI (agy) and run `agy login`.', 'See https://example.invalid/setup for help.',
+        'Install two tools:\nFirst install the client.', '在主机上登录后重试', 'Notification: npm i -g example',
+      ]) {
+        expect(parse(note), (command: null, note: note));
+      }
+      expect(parse('  '), isNull);
+    });
+  });
+
   test('AgentBackendInfo parses v1 scan fields, getters, WSL matches and summary roundtrip', () {
     final full = AgentBackendInfo.fromJson({
       'id': 'claude',

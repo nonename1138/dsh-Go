@@ -45,6 +45,25 @@ const agentBackendsCallEndpoint = 'agentBackends/call';
 const agentBackendsWatchEndpoint = 'agentBackends/watch';
 const agentBackendsImageEndpoint = 'agentBackends/image';
 
+/// A Host hint is prose, not a shell command. Only recover the unambiguous npm
+/// install form shipped by legacy Hosts. Never infer commands from arbitrary
+/// instructions; unknown notes remain readable and selectable in full.
+typedef AgentSetupGuide = ({String? command, String? note});
+
+const _npmName = r'[a-z0-9](?:[a-z0-9._-]*[a-z0-9_-])?';
+const _npmPackage = '(?:@$_npmName/)?$_npmName(?:@$_npmName)?';
+final _npmInstallHint = RegExp(
+  '^(?:Install [^:\n\r]{1,160}: )?(npm (?:i|install) -g $_npmPackage(?: $_npmPackage)*)(?:\\. (.+))?\$',
+);
+
+AgentSetupGuide? _setupGuide(String? hint) {
+  final text = hint?.trim();
+  if (text == null || text.isEmpty) return null;
+  if (text.contains('\n') || text.contains('\r')) return (command: null, note: text);
+  final match = _npmInstallHint.firstMatch(text);
+  return match == null ? (command: null, note: text) : (command: match[1], note: match[2]);
+}
+
 /// One backend as the Host sees it.
 class AgentBackendInfo {
   const AgentBackendInfo({
@@ -120,6 +139,8 @@ class AgentBackendInfo {
 
   /// How to install or sign in, in the language the list was asked in.
   final String? hint;
+
+  AgentSetupGuide? get setupGuide => _setupGuide(hint);
 
   /// Installed, but older than the adapter supports.
   final bool stale;
