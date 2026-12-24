@@ -34,7 +34,7 @@ class _FeedSocket extends StreamView<dynamic> implements WebSocket {
   HiveLink? link;
 
   void send(Object? message) {
-    if (!incoming.isClosed) incoming.add(jsonEncode(message));
+    if (!incoming.isClosed && !(server.muteFeed && message is List)) incoming.add(jsonEncode(message));
   }
 
   @override
@@ -100,6 +100,7 @@ class _FakeFeedHost {
   void Function(Map<String, Object?> req, _FeedSocket socket)? onAttach;
   Map<String, Object?>? activeTurn;
   String status = 'idle';
+  bool muteFeed = false;
   _FeedSocket? lastSocket;
 
   String get key => 'claude/$sessionId';
@@ -275,6 +276,115 @@ void main() {
 
     final settled = container.read(agentChatProvider);
     expect((settled.running, settled.stopping), (false, false));
+  });
+
+  test('resuming a busy app reads the real terminal event missed in background; silence is not completion', () async {
+    const hostRef = HostRef.ssh('pc-foreground');
+    SharedPreferences.setMockInitialValues({});
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final host = _FakeFeedHost(sessionId: 's-foreground')..status = 'running';
+    host.appendEvent({
+      'type': 'turn.start',
+      'turn': 1,
+      'origin': 'user',
+      'time': 1,
+    });
+    host.appendHostState(turn: {'turn': 1, 'turnToken': 7});
+    final client = host.client();
+    addTearDown(client.close);
+    final cache = _memoryCache();
+    addTearDown(cache.flush);
+    final container = ProviderContainer(
+      overrides: [
+        activeHostProvider.overrideWith(() => _FixedHost(hostRef)),
+        agentBackendChoiceProvider.overrideWith(() => _FixedChoice('claude')),
+        agentTranscriptCacheProvider.overrideWithValue(cache),
+        activeConnectionProvider.overrideWithValue(
+          AsyncData<HostConnection?>(
+            HostConnection(
+              client: client,
+              isLocal: false,
+              kind: HostKind.ssh,
+              hostId: 'pc-foreground',
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(agentChatProvider, (_, _) {});
+    addTearDown(sub.close);
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 40));
+    void background() {
+      for (final s in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        binding.handleAppLifecycleStateChanged(s);
+      }
+    }
+
+    void foreground() {
+      for (final s in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        binding.handleAppLifecycleStateChanged(s);
+      }
+    }
+
+    await settle();
+    await container
+        .read(agentChatProvider.notifier)
+        .resume(
+          const AgentSessionSummary(
+            id: 's-foreground',
+            cwd: '/work',
+            title: 'Test',
+          ),
+        );
+    await settle();
+    expect(container.read(agentChatProvider).running, isTrue);
+
+    background();
+    foreground();
+    await settle();
+    expect(container.read(agentChatProvider).running, isTrue);
+    final priorAttaches = host.requests
+        .where((r) => r['op'] == 'attach')
+        .length;
+    background();
+    host.muteFeed = true;
+    host.status = 'idle';
+    host.appendEvent({
+      'type': 'turn.end',
+      'turn': 1,
+      'time': 6,
+      'reason': {'kind': 'completed'},
+    });
+    host.appendHostState(turn: null);
+    await settle();
+    expect(container.read(agentChatProvider).running, isTrue);
+    host.muteFeed = false;
+    foreground();
+    await settle();
+    final view = container.read(agentChatProvider);
+    expect(view.running, isFalse);
+    expect(view.transcript.turns.single.endReason?.kind, 'completed');
+    expect(
+      host.requests.where((r) => r['op'] == 'attach'),
+      hasLength(priorAttaches + 1),
+    );
+    expect(
+      host.requests.where(
+        (r) => ['open', 'detach', 'cancel', 'submit'].contains(r['op']),
+      ),
+      isEmpty,
+    );
   });
 
   test('out-of-order idle followed by live reasoning delta immediately flips running back to true', () async {

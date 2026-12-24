@@ -101,6 +101,10 @@ class _SessionFeed {
 
   /// Completes once everything up to the Host's answer is here.
   Future<void> follow() {
+    // A new attach is a snapshot barrier even if the socket never went down.
+    // Keep the log/cursor, but ask the Host what arrived since it. Reusing an
+    // already-completed handshake could otherwise hide a missed terminal frame.
+    if (_sub != null && (_ready?.isCompleted ?? false)) leave();
     _sub ??= _node.subscribe(
       feed,
       _take,
@@ -170,8 +174,9 @@ class _SessionFeed {
     final at = _copy.head;
     _resetPending = false;
     // Whoever attached takes the log in before it is told what came since.
+    final sub = _sub;
     Timer.run(() {
-      if (_sub == null || _aim == null) return;
+      if (_sub == null || !identical(_sub, sub) || _aim == null) return;
       final reset = _resetPending;
       _resetPending = false;
       _told = at;

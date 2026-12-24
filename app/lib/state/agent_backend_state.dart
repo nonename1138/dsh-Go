@@ -545,7 +545,20 @@ class AgentChatController extends Notifier<AgentChatView> {
     final channel = connection.client.openAgentChannel();
     _channel = channel;
     _pushes = channel.pushes.listen(_onPush);
-    final lifecycle = AppLifecycleListener(onResume: () => unawaited(_reattach()), onPause: _park);
+    int? pausedRunning;
+    final lifecycle = AppLifecycleListener(
+      onPause: () {
+        pausedRunning = state.session != null && _transcript.running ? _generation : null;
+        _park();
+      },
+      onResume: () {
+        // A busy chat kept its socket, but that does not establish that the OS
+        // delivered its final events while we were away. Read its log once.
+        final refresh = pausedRunning == _generation && _transcript.running;
+        pausedRunning = null;
+        unawaited(_reattach(refresh: refresh));
+      },
+    );
     ref.onDispose(() {
       lifecycle.dispose();
       _retryTimer?.cancel();
@@ -1015,10 +1028,11 @@ class AgentChatController extends Notifier<AgentChatView> {
   /// Whether the conversation is attached again where it runs (or there is
   /// none to attach): after the socket dropped, or the app was away. It is
   /// not woken for this: where it no longer runs, it sleeps.
-  Future<bool> _reattach() => _attaching ??= _attachAgain().whenComplete(() => _attaching = null);
+  Future<bool> _reattach({bool refresh = false}) =>
+      _attaching ??= _attachAgain(refresh: refresh).whenComplete(() => _attaching = null);
 
-  Future<bool> _attachAgain() async {
-    if ((state.connected && !_parked) || _channel == null) return true;
+  Future<bool> _attachAgain({required bool refresh}) async {
+    if ((state.connected && !_parked && !refresh) || _channel == null) return true;
     _parked = false;
     final session = state.session;
     final shown = session == null ? state.saved : _conversationOf(session);

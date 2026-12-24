@@ -19,7 +19,7 @@ class _Socket extends StreamView<dynamic> implements WebSocket {
   HiveLink? link;
 
   void send(Object? message) {
-    if (incoming.isClosed) return;
+    if (incoming.isClosed || (host.muteFeed && message is List)) return;
     final text = jsonEncode(message);
     host.bytes += text.length;
     incoming.add(text);
@@ -77,6 +77,7 @@ class _Host {
   final ops = <Object?>[];
   final events = <Object?>[];
   var bytes = 0;
+  bool muteFeed = false;
   String? already;
   Map<String, Object?>? attachFields;
   late _Socket socket;
@@ -135,6 +136,37 @@ void main() {
     expect(texts(again.events).last, 'missed');
     expect(again.events, hasLength(401));
     expect(host.bytes, lessThan(whole ~/ 50));
+  });
+
+  test('reattach catches a missing terminal frame even if the socket stayed connected', () async {
+    final host = _Host();
+    host.tell({'type': 'turn.start', 'turn': 1});
+    final channel = host.channel(), pushed = <AgentChannelPush>[];
+    channel.pushes.listen(pushed.add);
+    final first = await channel.attach(key);
+    expect(first.events.map((e) => e['type']), ['turn.start']);
+    await settle();
+
+    // The phone missed the final frame. The host completed the turn, but the
+    // channel did not report a disconnect and there will be no later delta.
+    host.muteFeed = true;
+    host.tell({
+      'type': 'turn.end',
+      'turn': 1,
+      'reason': {'kind': 'completed'},
+    });
+    await settle();
+    host.muteFeed = false;
+    expect(pushed, isEmpty);
+    final again = await channel.attach(key);
+    expect(again.events.map((e) => e['type']), ['turn.start', 'turn.end']);
+    await settle();
+    host.say('next');
+    await settle();
+    expect(pushed.whereType<AgentEventsPush>().expand((p) => texts(p.events)), [
+      'next',
+    ]);
+    expect(host.ops, ['link', 'attach', 'attach']);
   });
 
   test('the running turn and the end of the session come along the feed', () async {
