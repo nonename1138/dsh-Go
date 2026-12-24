@@ -516,7 +516,7 @@ class DrawerSessionList extends ConsumerWidget {
       }
       final liveConn = ref.watch(readListLiveConnectionProvider);
       if (liveConn == null && !sessions.isLoading) return const _EmptyState();
-      if (sessions.hasError) {
+      if (sessionsUnavailable(sessions)) {
         return _Centered(
           child: EmptyView(
             compact: true,

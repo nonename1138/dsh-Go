@@ -945,7 +945,19 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
   }
 }
 
-final sessionsProvider = AsyncNotifierProvider<SessionsController, List<SessionSummary>>(SessionsController.new);
+// A scheduled provider retry is an in-progress initial load, not a terminal
+// error. An existing usable list takes precedence over a failed refresh.
+bool sessionsUnavailable(AsyncValue<List<SessionSummary>> sessions) =>
+    !sessions.hasValue && sessions.hasError && !sessions.retrying;
+
+final sessionsProvider = AsyncNotifierProvider<SessionsController, List<SessionSummary>>(
+  SessionsController.new,
+  retry: (count, error) {
+    // A denied read is not evidence of temporary worker congestion.
+    if (error is DshHttpException && (error.isUnauthorized || error.isForbidden)) return null;
+    return ProviderContainer.defaultRetry(count, error);
+  },
+);
 
 /// A remote host with no working directory of its own: without a workspace, a
 /// new conversation would land wherever its `dsh web` happened to start.

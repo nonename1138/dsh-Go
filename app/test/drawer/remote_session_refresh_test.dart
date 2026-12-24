@@ -65,7 +65,7 @@ Future<HostConnection> _connect(_Host host) async {
   return fakeHost(client, kind: HostKind.relay);
 }
 
-Future<ProviderContainer> _mount(WidgetTester tester, _Host host, ValueNotifier<bool> visible) async {
+Future<ProviderContainer> _mount(WidgetTester tester, _Host host, ValueNotifier<bool> visible, {Widget? page, bool settle = true}) async {
   // Pumping the drawer does not deliver Android's initial foreground event.
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   usePhoneSurface(tester);
@@ -77,7 +77,7 @@ Future<ProviderContainer> _mount(WidgetTester tester, _Host host, ValueNotifier<
         body: ValueListenableBuilder<bool>(
           valueListenable: visible,
           builder: (_, shown, child) => Visibility(visible: shown, maintainState: true, child: child!),
-          child: SessionsDrawer(onClose: () {}, onOpen: (_) {}),
+          child: page ?? SessionsDrawer(onClose: () {}, onOpen: (_) {}),
         ),
       ),
       overrides: [
@@ -97,11 +97,57 @@ Future<ProviderContainer> _mount(WidgetTester tester, _Host host, ValueNotifier<
       ],
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump();
+  }
   return ProviderScope.containerOf(tester.element(find.byType(Scaffold).first));
 }
 
 void main() {
+
+  for (final search in [false, true]) {
+    testWidgets('#4298 ${search ? 'search' : 'drawer'}: an automatically retrying first list is not a final failure', (tester) async {
+      final host = _Host(events: true);
+      var reads = 0;
+      host.handlers['session/list'] = (_) {
+        if (++reads == 1) throw const DshTransportException('background read queue is full; retry later');
+        return {'items': [_row('recovered'), _row('old')]};
+      };
+      final c = await _mount(tester, host, ValueNotifier(true),
+          page: search ? const SessionSearchPage(archivedOnly: true) : null, settle: false);
+      expect(c.read(sessionsProvider).hasError, isTrue);
+      expect(c.read(sessionsProvider).retrying, isTrue, reason: 'the real provider already owns a retry');
+      expect(find.text('对话列表加载失败'), findsNothing, reason: 'not terminal yet');
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump();
+      await tester.pump();
+      expect(reads, 2, reason: 'just the framework retry, without a second app retry loop');
+      expect(c.read(sessionsProvider).value!.map((row) => row.sessionId), contains('recovered'));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final status in [401, 403]) {
+    testWidgets('#4298: HTTP $status is terminal and never automatically retried', (tester) async {
+      final host = _Host(events: true);
+      var reads = 0;
+      host.handlers['session/list'] = (_) {
+        reads++;
+        throw DshHttpException(status, 'access is not available');
+      };
+      final c = await _mount(tester, host, ValueNotifier(true), settle: false);
+      expect(c.read(sessionsProvider).retrying, isFalse);
+      expect(find.text('对话列表加载失败'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(reads, 1);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets('only a visible foreground drawer polls; a slow read cannot overlap the next tick', (tester) async {

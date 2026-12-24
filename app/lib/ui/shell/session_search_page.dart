@@ -459,7 +459,7 @@ class _SearchBody extends ConsumerWidget {
         body: l10n.shellSearchAfterConnecting,
       );
     }
-    if (sessions.value == null && sessions.hasError) {
+    if (sessionsUnavailable(sessions)) {
       onResults(const []);
       return _Notice(
         icon: AppIcons.offline,
