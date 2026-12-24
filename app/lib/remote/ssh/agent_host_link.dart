@@ -149,18 +149,22 @@ OUT=\$(cd "\$H" && "\$NODE" "\$H/host/versions/$hash/bin/dsh-go-agents.js" unins
     final result = transport is RemoteBootstrapShell
         ? await (transport as RemoteBootstrapShell).runBootstrap(full, timeout: timeout)
         : await transport.run(full, timeout: timeout);
-    if (!result.stdout.contains('DSHAPP ready')) {
-      throw AgentHostException(AgentHostFailure.noShell, result.stderr.trim());
-    }
     final lines = _tagged(result);
+    if (!lines.containsKey('ready')) {
+      throw AgentHostException(
+        result.missingShell ? AgentHostFailure.noShell : AgentHostFailure.failed,
+        redactRemoteTokens(result.stderr.trim()),
+      );
+    }
     if (lines.containsKey('nonode')) throw const AgentHostException(AgentHostFailure.noNode);
     if (lines['oldnode'] case final version?) throw AgentHostException(AgentHostFailure.oldNode, version);
-    if (lines.containsKey('failed')) {
+    if (lines.containsKey('failed') || !result.ok) {
       final log = [
         for (final line in const LineSplitter().convert(result.stdout))
           if (line.startsWith('DSHAPP log ')) line.substring(11),
       ];
-      throw AgentHostException(AgentHostFailure.failed, redactRemoteTokens(log.join('\n').trim()));
+      final detail = log.isEmpty ? result.stderr.trim() : log.join('\n').trim();
+      throw AgentHostException(AgentHostFailure.failed, redactRemoteTokens(detail));
     }
     return result;
   }

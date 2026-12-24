@@ -143,8 +143,12 @@ class RemoteDshBootstrap {
 
   Future<RemoteProbe> probe() async {
     final result = await shell.run(probeScript(), timeout: const Duration(seconds: 20));
-    if (_missingShell(result)) throw _noShell(result);
-    return parseProbe(result.stdout);
+    if (result.missingShell) throw _noShell(result);
+    final probe = parseProbe(result.stdout);
+    // The probe prints home even for a clean machine. A profile can exit 0
+    // before it gets that far: this is not permission to start a new daemon.
+    if (!result.ok || probe.home == null) throw _unexpectedExit(result);
+    return probe;
   }
 
   Future<RemoteDshEndpoint> start({bool forceRestart = false}) async {
@@ -153,7 +157,7 @@ class RemoteDshBootstrap {
     final result = runner is RemoteBootstrapShell
         ? await runner.runBootstrap(startScript(forceRestart: forceRestart), timeout: timeout)
         : await runner.run(startScript(forceRestart: forceRestart), timeout: timeout);
-    if (_missingShell(result)) throw _noShell(result);
+    if (result.missingShell) throw _noShell(result);
     return parseStart(result, customCommand: !_defaultCommand, command: launchCommand);
   }
 
@@ -487,8 +491,12 @@ fi''');
         detail: tail.isEmpty ? null : tail,
       );
     }
-    final stderr = result.stderr.trim();
-    throw HostLinkError(
+    throw _unexpectedExit(result);
+  }
+
+  static HostLinkError _unexpectedExit(RemoteExecResult result) {
+    final stderr = redactTokens(result.stderr.trim());
+    return HostLinkError(
       HostLinkErrorKind.dshStartFailed,
       appL10n.remoteErrDshStart,
       detail: [
@@ -508,15 +516,8 @@ fi''');
     caseSensitive: false,
   ).hasMatch(log);
 
-  static bool _missingShell(RemoteExecResult result) =>
-      !result.stdout.contains(_tag) &&
-      RegExp(
-        r"'sh' is not recognized|sh: (command )?not found|command not found: sh|No such file or directory.*\bsh\b"
-        '|found no Git Bash',
-      ).hasMatch(result.stderr);
-
   static HostLinkError _noShell(RemoteExecResult result) =>
-      HostLinkError(HostLinkErrorKind.noShell, appL10n.remoteErrNoShell, detail: result.stderr.trim());
+      HostLinkError(HostLinkErrorKind.noShell, appL10n.remoteErrNoShell, detail: redactTokens(result.stderr.trim()));
 
   /// `token=…` values replaced, so a log tail can be shown or copied safely.
   static String redactTokens(String text) => redactRemoteTokens(text);

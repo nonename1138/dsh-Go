@@ -11,6 +11,16 @@ class RemoteExecResult {
   final String stderr;
 
   bool get ok => exitCode == 0;
+
+  /// A reported missing executable, not just an absence of application output.
+  bool get missingShell => !_protocolLine.hasMatch(stdout) && _noShell.hasMatch(stderr);
+
+  static final _protocolLine = RegExp(r'^DSHAPP \w+', multiLine: true);
+  static final _noShell = RegExp(
+    r"'sh' is not recognized|found no Git Bash|(?:^|[\s:/])sh: (?:command )?not found\s*$|command not found: sh\s*$"
+    r"|No such file or directory[: ]+(?:[^\s]+/)?sh\s*$|(?:^|[\s:/])sh: No such file or directory\s*$",
+    multiLine: true,
+  );
 }
 
 /// Something that can run a POSIX `sh` script on the remote: the SSH
