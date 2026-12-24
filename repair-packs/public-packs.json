@@ -1,0 +1,122 @@
+{
+  "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+  "source": "https://github.com/ccch1mneyyy/dsh-Go",
+  "archives": {
+    "dsh-go-v2.3.3-2920": {
+      "filename": "dsh-go-v2.3.3-2920.zip",
+      "sha256": "91ff503400f0c06d118462601712d3ef25a361afb957f54a1a57b315b0b9626c",
+      "bytes": 49172,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "149001a6c4bd43d9ae13af90e6fa68b39aeff76f",
+      "entries": [
+        "2920"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/2920.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-4144": {
+      "filename": "dsh-go-v2.3.3-4144.zip",
+      "sha256": "db4dca99cb40342644bd3dc14ff1c9620ee0bddb0909164727c2b9f3e597f721",
+      "bytes": 48596,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "ef696e548c2bf4caa46e1c3daea6cbec643660dc",
+      "entries": [
+        "4144"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/4144.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-4197": {
+      "filename": "dsh-go-v2.3.3-4197.zip",
+      "sha256": "755b49dbd576149b2bdfb299d3c3b18fa9d44e5b7d751e727ec43e274c39fe03",
+      "bytes": 51778,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "b7026bc7e895b6aeabceda29fcb3b06d74c89fed",
+      "entries": [
+        "4197"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/4197.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-4299": {
+      "filename": "dsh-go-v2.3.3-4299.zip",
+      "sha256": "cf72211cf8c418cda239840260540bc020f9ebfb64e148e9efa9e65e65ba8d69",
+      "bytes": 49058,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "a8c5bb3b5ab1328383756f2b48373b6f57f79f98",
+      "entries": [
+        "4299"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/4299.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-4340": {
+      "filename": "dsh-go-v2.3.3-4340.zip",
+      "sha256": "026ead7b4c07e04dbe789568a4aeba61a319906425650333f2da68ee2092d616",
+      "bytes": 56491,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "5467feec2dd8c0267f1402f794259179a3880390",
+      "entries": [
+        "4340"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/4340.patch"
+      ]
+    },
+    "dsh-go-v2.3.3-wave6": {
+      "filename": "dsh-go-v2.3.3-wave6.zip",
+      "sha256": "756e2460263efd65343fd96120c4d1e53752cff88462688d0aa341c4a70144f3",
+      "bytes": 70139,
+      "base": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "tree": "f1fb3c94e1ae388ea73167d7ed259e07d737573c",
+      "entries": [
+        "2920",
+        "4144",
+        "4197",
+        "4299",
+        "4340"
+      ],
+      "files": [
+        "LICENSE",
+        "README.md",
+        "SHA256SUMS",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "patches/2920.patch",
+        "patches/4144.patch",
+        "patches/4197.patch",
+        "patches/4299.patch",
+        "patches/4340.patch"
+      ]
+    }
+  }
+}
