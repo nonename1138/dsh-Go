@@ -341,11 +341,8 @@ class RealCompanionSocialController extends CompanionSocialController {
         .catchError((Object error, StackTrace trace) {
           unavailable =
               error is SocialException &&
-              const {
-                SocialFailure.noModel,
-                SocialFailure.draftFailed,
-                SocialFailure.privateText,
-              }.contains(error.failure);
+              (error.failure.needsModelAttention ||
+                  const {SocialFailure.draftFailed, SocialFailure.privateText}.contains(error.failure));
           Error.throwWithStackTrace(error, trace);
         })
         .whenComplete(() {
@@ -1192,11 +1189,11 @@ class RealCompanionSocialController extends CompanionSocialController {
           await _workDialogue(visit);
         } catch (error) {
           if (!_isCurrent(null)) return;
-          // A missing model or unusable answer needs a local correction.
+          // A model that needs attention or an unusable answer needs a local correction.
           // Explicit retry or a new accepted revision can resume the turn.
           if ((error is FormatException ||
                   error is SocialException &&
-                      (error.failure == SocialFailure.noModel ||
+                      (error.failure.needsModelAttention ||
                           error.failure == SocialFailure.visitFailed ||
                           error.failure == SocialFailure.privateText)) &&
               _db.visit(visit.localKey)?.revision == visit.revision) {
@@ -1401,7 +1398,7 @@ class RealCompanionSocialController extends CompanionSocialController {
           cancel: cancel,
         );
       } on SocialException catch (e) {
-        if (guestReport == null || e.failure != SocialFailure.noModel) rethrow;
+        if (guestReport == null || !e.failure.needsModelAttention) rethrow;
         summary = guestReport;
       }
     }

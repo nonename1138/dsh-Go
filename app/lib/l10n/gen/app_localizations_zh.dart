@@ -29467,7 +29467,10 @@ class L10nZh extends L10n {
   String get porchFailNeighborGone => '对方正在深潜，暂时找不到他家';
 
   @override
-  String get porchFailNoModel => '先在设置里配好模型，她才能出门';
+  String get porchFailNoModel => '当前没有可用的模型线路，请检查模型设置';
+
+  @override
+  String get porchFailModelRejected => '模型调用未成功，请重试、换模型或检查模型设置';
 
   @override
   String get porchFailRateLimited => '太频繁了，歇一会儿再来';

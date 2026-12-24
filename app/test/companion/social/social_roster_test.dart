@@ -328,6 +328,34 @@ void main() {
     expect(phone.replies.calls, hasLength(3));
   });
 
+  for (final failure in [SocialFailure.noModel, SocialFailure.modelRejected]) {
+    test('an automatic roster draft with ${failure.name} waits for a manual retry', () async {
+      SharedPreferences.setMockInitialValues({'companion_identity_owner': 'A'});
+      final phone = _AutomaticDraftPhone();
+      addTearDown(phone.dispose);
+      await phone.prepare();
+      phone.replies.failure = SocialException(failure);
+      await phone.select('B', '阿白');
+      await expectLater(
+        phone.actions.sync(),
+        throwsA(isA<SocialException>().having((error) => error.failure, 'failure', failure)),
+      );
+      expect(phone.replies.calls, hasLength(2));
+      expect(phone.store.needsRosterDraft, isTrue);
+      expect(phone.state.draft, isNull);
+      expect(phone.state.drafting, isFalse);
+      for (var poll = 0; poll < 3; poll++) {
+        await phone.actions.sync();
+        expect(phone.replies.calls, hasLength(2));
+      }
+      phone.replies.failure = null;
+      await phone.actions.draftCard();
+      expect(phone.replies.calls, hasLength(3));
+      expect(phone.state.draft?.fishName, '阿白');
+      expect(phone.store.needsRosterDraft, isFalse);
+    });
+  }
+
   test('an offline automatic roster draft still retries on the next sync', () async {
     SharedPreferences.setMockInitialValues({'companion_identity_owner': 'A'});
     final phone = _AutomaticDraftPhone();

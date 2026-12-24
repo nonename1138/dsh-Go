@@ -500,7 +500,11 @@ void main() {
     (429, 'Slow down.', true, SocialFailure.rateLimited),
     (429, {'message': 'Slow down.'}, true, SocialFailure.rateLimited),
     (413, 'Request is too large.', false, SocialFailure.visitFailed),
-    (401, 'Unauthorized.', false, SocialFailure.noModel),
+    (400, {'error': {'code': 'UNSUPPORTED_REASONING_EFFORT'}}, false, SocialFailure.modelRejected),
+    (401, 'Unauthorized.', false, SocialFailure.modelRejected),
+    (403, 'Forbidden.', true, SocialFailure.modelRejected),
+    (404, 'Route unavailable.', false, SocialFailure.modelRejected),
+    (422, 'Invalid request.', true, SocialFailure.modelRejected),
     (503, 'Unavailable.', false, SocialFailure.offline),
   ]) {
     test('social ${draft ? "card" : "visit"} keeps Host HTTP $status (${body is String ? "text" : "JSON"})', () async {

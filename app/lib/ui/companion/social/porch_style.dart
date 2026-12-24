@@ -247,6 +247,7 @@ String socialFailureText(L10n l10n, SocialFailure failure) => switch (failure) {
   SocialFailure.outingUnderway => l10n.porchFailOuting,
   SocialFailure.neighborGone => l10n.porchFailNeighborGone,
   SocialFailure.noModel => l10n.porchFailNoModel,
+  SocialFailure.modelRejected => l10n.porchFailModelRejected,
   SocialFailure.rateLimited => l10n.porchFailRateLimited,
   SocialFailure.visitFailed => l10n.porchFailVisit,
   SocialFailure.draftFailed => l10n.porchFailDraft,

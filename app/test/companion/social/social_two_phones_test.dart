@@ -2187,6 +2187,43 @@ void main() {
     });
   }
 
+  test('a rejected model call halfway through an outing preserves accepted lines until explicit retry', () async {
+    final (guestRunner, _, _, _) = await enableDialogues();
+    var reject = true;
+    guestRunner.beforeStep = (step) async {
+      if (step == 'reply:2' && reject) throw const SocialException(SocialFailure.modelRejected);
+    };
+    await openDialogue();
+    await syncReply(host, guest);
+    await guest.actions.sync();
+    await guest.until((state) => state.visitFailure == SocialFailure.modelRejected);
+    final visitId = guest.state.outing!.visitId!;
+    final postsBefore = worker.mailPosts[host.id];
+    final prefix = guest.state.outing!.transcript.map((line) => line.text).toList();
+    expect(prefix, _dialogueLines.take(2).map((line) => line.text));
+    guest.actions.acknowledgeHomecoming();
+    for (var poll = 0; poll < 3; poll++) {
+      await guest.actions.sync();
+    }
+    await guest.actions.retryVisit(visitId: 'another-visit');
+    expect(guest.state.hasRetryableVisits, isTrue);
+    expect(guestRunner.calls, ['reply:0', 'reply:2']);
+    expect(guest.state.outing!.transcript.map((line) => line.text), prefix);
+    expect(worker.mailPosts[host.id], postsBefore);
+
+    reject = false;
+    await guest.actions.retryVisit(visitId: visitId);
+    await worker.untilMailPosts(host.id, (postsBefore ?? 0) + 1);
+    await syncReply(host, guest);
+    await guest.actions.sync();
+    await guest.until((state) => state.homecoming != null);
+    await host.actions.sync();
+    await host.until((state) => state.postcards.isNotEmpty);
+    expect(guestRunner.calls, ['reply:0', 'reply:2', 'reply:2', 'summary']);
+    expect(guest.state.hasRetryableVisits, isFalse);
+    expect(guest.state.postcards.single.transcript.map((line) => line.text), _dialogueLines.map((line) => line.text));
+  });
+
   test('asynchronous host format failure waits for an explicit retry', () async {
     final (guestRunner, hostRunner, _, _) = await enableDialogues();
     var failReply = true;
@@ -2978,19 +3015,21 @@ void main() {
     expect(worker.mail[hostId], isEmpty);
   });
 
-  test("a host with no model of her own still gets the guest's report", () async {
-    final (_, hostRunner, _, _) = await enableDialogues();
-    hostRunner.beforeStep = (_) async => throw const SocialException(SocialFailure.noModel);
-    await openDialogue();
-    await host.actions.sync();
-    worker.advance(const Duration(hours: 24));
-    final endings = (worker.mailPosts[host.id] ?? 0) + 2;
-    await guest.actions.sync();
-    await worker.untilMailPosts(host.id, endings);
-    await host.actions.sync();
-    await host.until((state) => state.postcards.isNotEmpty);
-    expect(host.state.postcards.single.transcript, hasLength(4));
-  });
+  for (final failure in [SocialFailure.noModel, SocialFailure.modelRejected]) {
+    test("a host with ${failure.name} still gets the guest's report", () async {
+      final (_, hostRunner, _, _) = await enableDialogues();
+      hostRunner.beforeStep = (_) async => throw SocialException(failure);
+      await openDialogue();
+      await host.actions.sync();
+      worker.advance(const Duration(hours: 24));
+      final endings = (worker.mailPosts[host.id] ?? 0) + 2;
+      await guest.actions.sync();
+      await worker.untilMailPosts(host.id, endings);
+      await host.actions.sync();
+      await host.until((state) => state.postcards.isNotEmpty);
+      expect(host.state.postcards.single.transcript, hasLength(4));
+    });
+  }
 
   for (final listening in [false, true]) {
     for (final boundary in ['mail', 'model']) {

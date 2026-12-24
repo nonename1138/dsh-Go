@@ -296,7 +296,10 @@ enum SocialFailure {
   dailyCapReached,
   outingUnderway,
   neighborGone,
+
+  /// No usable route was available to start generation.
   noModel,
+
   rateLimited,
 
   /// The model answered, but not with a visit that could be told.
@@ -304,6 +307,13 @@ enum SocialFailure {
 
   /// The model answered, but not with a card she could wear.
   draftFailed,
+
+  /// A configured route could not fulfill the call, including a preflight refusal.
+  modelRejected;
+
+  /// Both failures require the same explicit retry/correction policy. Keep
+  /// that policy separate from the user-facing diagnosis.
+  bool get needsModelAttention => this == noModel || this == modelRejected;
 }
 
 class SocialException implements Exception {

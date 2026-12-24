@@ -30905,7 +30905,11 @@ class L10nEn extends L10n {
   String get porchFailNeighborGone => 'They\'re diving out of sight for now';
 
   @override
-  String get porchFailNoModel => 'Set up a model in Settings first, so she can go out';
+  String get porchFailNoModel => 'No usable model route is available. Check your model settings.';
+
+  @override
+  String get porchFailModelRejected =>
+      'The model request did not succeed. Try again, choose another model, or check model settings.';
 
   @override
   String get porchFailRateLimited => 'Too many tries — rest a bit';

@@ -6,6 +6,8 @@ import 'package:dsh_app/companion/companion_memory_worker.dart'
 import 'package:dsh_app/companion/companion_state.dart' show companionLightClientProvider;
 import 'package:dsh_app/companion/social/social_models.dart';
 import 'package:dsh_app/diagnostics/redact.dart' show redactionMark;
+import 'package:dsh_app/l10n/l10n.dart' show AppLocale;
+import 'package:dsh_app/ui/companion/social/porch_style.dart' show socialFailureText;
 import 'package:dsh_app/state/companion_agent_state.dart'
     show companionAgentMemoryTransportProvider, companionSocialRouteProvider;
 import 'package:dsh_app/state/settings_state.dart';
@@ -181,8 +183,8 @@ void main() {
     ('RATE_LIMIT', false, 'provider_error', false, SocialFailure.rateLimited),
     ('companion/auxiliary-request-used', false, 'http_error', false, SocialFailure.offline),
     // The same preflight terminal can accompany proven false or unknown dispatch.
-    ('INVALID_CREDENTIAL', true, 'preflight_error', true, SocialFailure.noModel),
-    ('INVALID_CREDENTIAL', false, 'preflight_error', true, SocialFailure.noModel),
+    ('INVALID_CREDENTIAL', true, 'preflight_error', true, SocialFailure.modelRejected),
+    ('INVALID_CREDENTIAL', false, 'preflight_error', true, SocialFailure.modelRejected),
     // A cancelled receipt is not itself evidence that no model request was sent.
     ('cancelled', true, 'cancelled', false, SocialFailure.offline),
     ('cancelled', false, 'cancelled', false, SocialFailure.offline),
@@ -345,8 +347,8 @@ void main() {
     for (final (status, failure) in [
       (200, SocialFailure.visitFailed),
       (413, SocialFailure.visitFailed),
-      (401, SocialFailure.noModel),
-      (403, SocialFailure.noModel),
+      (401, SocialFailure.modelRejected),
+      (403, SocialFailure.modelRejected),
     ]) {
       final usage = _Usage();
       var calls = 0;
@@ -363,6 +365,83 @@ void main() {
       expect(usage.receipts.single.partial, status != 200);
       expect(usage.receipts.single.counts, status == 200 ? {'inputTokens': 7, 'outputTokens': 8} : isEmpty);
     }
+  });
+
+  // These requests use a configured route. A rejected attempt, including a
+  // preflight rejection, does not establish that no model was configured.
+  for (final status in [400, 401, 403, 404, 422]) {
+    test('a configured phone rejects HTTP $status without claiming no model on card or active visit', () async {
+      var requests = 0;
+      final usage = _Usage();
+      final phone = _phone(usage, (_) async {
+        requests++;
+        return http.Response('synthetic refusal', status);
+      });
+      final failure = _failure(SocialFailure.modelRejected);
+      await expectLater(
+        phone.read(socialCardDrafterProvider).draft(base: _guest, persona: '', variant: 0),
+        failure,
+      );
+      final visitor = phone.read(visitRunnerProvider) as AsyncVisitRunner;
+      await expectLater(
+        visitor.reply(
+          guest: _guest,
+          host: _host,
+          selfRole: VisitSpeaker.guest,
+          persona: '',
+          prefix: const [
+            VisitLine(VisitSpeaker.guest, 'hello'),
+            VisitLine(VisitSpeaker.host, 'welcome'),
+          ],
+          gift: VisitGift.none,
+        ),
+        failure,
+      );
+      expect(requests, 2);
+      expect(usage.receipts, hasLength(2));
+      expect(usage.receipts.every((receipt) => receipt.partial), isTrue);
+    });
+  }
+
+  for (final (code, notSent) in [
+    ('INVALID_CREDENTIAL', true),
+    ('INVALID_REQUEST', true),
+    ('UNSUPPORTED_REASONING_EFFORT', false),
+    ('companion/auxiliary-forbidden', true),
+  ]) {
+    test('a configured Host refuses $code without claiming no model', () async {
+      final transport = _RejectedTransport(
+        CompanionAuxiliaryError(configuration: true, notSent: notSent, terminal: 'preflight_error', code: code),
+      );
+      final usage = _Usage();
+      final phone = _phone(usage, (_) async => fail('Unexpected phone HTTP call'), transport: transport);
+      final failure = _failure(SocialFailure.modelRejected);
+      await expectLater(
+        phone.read(socialCardDrafterProvider).draft(base: _guest, persona: '', variant: 0),
+        failure,
+      );
+      expect(transport.calls, 1);
+      expect(usage.receipts, hasLength(notSent ? 0 : 1));
+    });
+  }
+
+  test('unavailable route and rejected call have different messages in every shipped locale', () {
+    for (final locale in AppLocale.supported) {
+      final l10n = AppLocale.lookup(locale);
+      final absent = socialFailureText(l10n, SocialFailure.noModel);
+      final rejected = socialFailureText(l10n, SocialFailure.modelRejected);
+      expect(absent, isNotEmpty);
+      expect(rejected, isNotEmpty);
+      expect(absent, isNot(rejected));
+    }
+    final chinese = AppLocale.lookup(AppLocale.zhCN);
+    expect(socialFailureText(chinese, SocialFailure.noModel), contains('没有可用的模型线路'));
+    expect(socialFailureText(chinese, SocialFailure.modelRejected), contains('模型调用未成功'));
+    expect(socialFailureText(chinese, SocialFailure.modelRejected), isNot(contains('先在设置里配好模型')));
+    expect(
+      SocialFailure.values.where((failure) => failure.needsModelAttention),
+      [SocialFailure.noModel, SocialFailure.modelRejected],
+    );
   });
 
   test('an unset key does not dispatch or create a usage receipt', () async {

@@ -32184,7 +32184,11 @@ class L10nRu extends L10n {
   String get porchFailNeighborGone => 'Сосед сейчас на глубине — дом временно не виден';
 
   @override
-  String get porchFailNoModel => 'Сначала настрой модель в Настройках, чтобы она могла выходить в гости';
+  String get porchFailNoModel => 'Сейчас нет доступного подключения к модели. Проверь её настройки.';
+
+  @override
+  String get porchFailModelRejected =>
+      'Запрос к модели не удался. Повтори попытку, выбери другую модель или проверь настройки.';
 
   @override
   String get porchFailRateLimited => 'Слишком часто — сделай небольшую паузу';

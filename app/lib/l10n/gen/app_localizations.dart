@@ -53894,8 +53894,14 @@ abstract class L10n {
   /// No description provided for @porchFailNoModel.
   ///
   /// In zh, this message translates to:
-  /// **'先在设置里配好模型，她才能出门'**
+  /// **'当前没有可用的模型线路，请检查模型设置'**
   String get porchFailNoModel;
+
+  /// No description provided for @porchFailModelRejected.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型调用未成功，请重试、换模型或检查模型设置'**
+  String get porchFailModelRejected;
 
   /// No description provided for @porchFailRateLimited.
   ///

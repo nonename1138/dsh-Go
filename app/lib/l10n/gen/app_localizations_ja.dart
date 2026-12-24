@@ -29563,7 +29563,10 @@ class L10nJa extends L10n {
   String get porchFailNeighborGone => '相手は潜水中なので、今はおうちが見つかりません';
 
   @override
-  String get porchFailNoModel => '彼女が出かけられるよう、先に設定でモデルを構成してください';
+  String get porchFailNoModel => '現在利用できるモデル接続先がありません。モデル設定を確認してください。';
+
+  @override
+  String get porchFailModelRejected => 'モデルの呼び出しに失敗しました。再試行するか、別のモデルを選ぶか、モデル設定を確認してください。';
 
   @override
   String get porchFailRateLimited => '操作が集中しています。少し休んでからお試しください';

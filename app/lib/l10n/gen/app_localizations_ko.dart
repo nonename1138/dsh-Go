@@ -29614,7 +29614,10 @@ class L10nKo extends L10n {
   String get porchFailNeighborGone => '상대방이 지금 심해 잠수 중이라 집을 찾을 수 없어요';
 
   @override
-  String get porchFailNoModel => '먼저 설정에서 모델을 구성해야 외출할 수 있어요';
+  String get porchFailNoModel => '현재 사용 가능한 모델 연결이 없어요. 모델 설정을 확인해 주세요.';
+
+  @override
+  String get porchFailModelRejected => '모델 호출에 실패했어요. 다시 시도하거나 다른 모델을 선택하거나 모델 설정을 확인해 주세요.';
 
   @override
   String get porchFailRateLimited => '요청이 너무 잦아요. 잠시 쉬었다가 다시 시도해 주세요';

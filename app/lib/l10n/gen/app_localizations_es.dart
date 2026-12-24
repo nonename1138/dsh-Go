@@ -31283,7 +31283,11 @@ class L10nEs extends L10n {
   String get porchFailNeighborGone => 'Está en inmersión; no se puede encontrar su casa por ahora';
 
   @override
-  String get porchFailNoModel => 'Configura primero un modelo en Ajustes para que pueda salir';
+  String get porchFailNoModel => 'No hay ninguna conexión de modelo disponible. Revisa la configuración del modelo.';
+
+  @override
+  String get porchFailModelRejected =>
+      'La solicitud al modelo no se completó. Inténtalo de nuevo, elige otro modelo o revisa la configuración.';
 
   @override
   String get porchFailRateLimited => 'Demasiados intentos; descansa un momento';

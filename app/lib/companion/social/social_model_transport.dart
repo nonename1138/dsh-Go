@@ -76,7 +76,9 @@ SocialModel socialModel(Ref ref) {
         throw const SocialException(SocialFailure.rateLimited);
       }
       if (status == 413 || error.code == 'request-limit') throw const SocialReplyUnavailable();
-      throw SocialException(error.configuration ? SocialFailure.noModel : SocialFailure.offline);
+      // Configuration is a stop/retry classification in the auxiliary
+      // worker, not evidence that the already configured route was absent.
+      throw SocialException(error.configuration ? SocialFailure.modelRejected : SocialFailure.offline);
     } finally {
       final usage = pendingUsage;
       if (usage != null && !definitelyNotSent && ref.mounted) {
