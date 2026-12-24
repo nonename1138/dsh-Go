@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../state/agent_backend_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/sessions_state.dart';
@@ -144,8 +145,11 @@ class _WorkspaceSheetState extends ConsumerState<WorkspaceSheet> {
     final query = _search.text.trim().toLowerCase();
     var sections = ref.watch(workspaceSectionsProvider);
     final selected = ref.watch(selectedWorkspaceProvider)?.workspaceId;
-    final counts = ref.watch(workspaceCountsProvider);
-    final total = ref.watch(sessionsProvider.select((s) => s.value?.length ?? 0));
+    // The host's DSH workspace inventory is useful for selecting a cwd in
+    // external agents as well, but its conversation counts are not theirs.
+    final nativeCounts = ref.watch(activeAgentBackendProvider) == null;
+    final counts = nativeCounts ? ref.watch(workspaceCountsProvider) : null;
+    final total = nativeCounts ? ref.watch(sessionsProvider.select((s) => s.value?.length ?? 0)) : null;
     final local = ref.watch(activeConnectionProvider.select((c) => c.value?.isLocal ?? true));
     final prefs = ref.read(workspacePrefsProvider.notifier);
 
@@ -228,7 +232,7 @@ class _WorkspaceSheetState extends ConsumerState<WorkspaceSheet> {
                         icon: AppIcons.workspace,
                         title: workspaceTitle(w),
                         subtitle: displayPath(w.path, local: local),
-                        count: counts[w.workspaceId] ?? 0,
+                        count: counts?[w.workspaceId],
                         selected: selected == w.workspaceId,
                         onTap: () => pick(w.workspaceId),
                         onLongPress: feelPress(() => showWorkspaceActions(context, w)),
@@ -277,7 +281,7 @@ class _ChoiceRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? subtitle;
-  final int count;
+  final int? count;
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
@@ -292,7 +296,7 @@ class _ChoiceRow extends StatelessWidget {
           icon: icon,
           title: title,
           subtitle: subtitle,
-          meta: count == 0 ? null : '$count',
+          meta: count == null || count == 0 ? null : '$count',
           // The ✓'s ink ends on the edge 「管理工作区」's › ends on.
           trailing: RowCheck(visible: selected),
           onTap: onTap,
