@@ -29,11 +29,14 @@ class _ReplyFork {
 }
 
 class ReplyVersionsState {
-  ReplyVersionsState._(this.host, this._forks, this._recent);
+  ReplyVersionsState._(this.host, this._forks, this._recent, [this._ancestryOnly = const {}]);
 
   final HostRef host;
   final Map<String, _ReplyFork> _forks;
   final List<String> _recent; // Least to most recently selected.
+
+  /// Deleted ancestors needed to trace a live branch, never navigation targets.
+  final Set<String> _ancestryOnly;
 
   late final _roots = _buildRoots();
   late final _turns = _buildTurns();
@@ -87,11 +90,14 @@ class ReplyVersionsState {
   /// Versions of exactly this turn, first answer first. For an inherited
   /// reply the active index is its authoring version, not the current session.
   ReplyVersionSelection? selectionFor(String sessionId, int promptSeq, {Set<String>? availableSessionIds}) {
+    if (_ancestryOnly.contains(sessionId)) return null;
     final author = _authorOf((sessionId: sessionId, promptSeq: promptSeq));
     final root = _turnRoot(author);
     final turn = _turns.versions[root];
     if (turn == null) return null;
-    bool available(String id) => id == sessionId || availableSessionIds == null || availableSessionIds.contains(id);
+    bool available(String id) =>
+        !_ancestryOnly.contains(id) &&
+        (id == sessionId || availableSessionIds == null || availableSessionIds.contains(id));
 
     final choices = <ReplyVersion>[];
     var index = -1;
@@ -139,7 +145,7 @@ class ReplyVersionsState {
     if (root == null) return {sessionId};
     return {
       for (final entry in _roots.entries)
-        if (entry.value == root) entry.key,
+        if (entry.value == root && !_ancestryOnly.contains(entry.key)) entry.key,
     };
   }
 
@@ -148,6 +154,7 @@ class ReplyVersionsState {
   /// the whole group (e.g. a fork has not yet sent its prompt).
   List<SessionSummary> collapse(List<SessionSummary> rows) {
     if (_forks.isEmpty) return rows;
+    if (_ancestryOnly.isNotEmpty) rows = rows.where((row) => !_ancestryOnly.contains(row.sessionId)).toList();
     final available = {for (final row in rows) row.sessionId};
     final representatives = <String, String>{};
     for (final id in _recent.reversed) {
@@ -166,28 +173,57 @@ class ReplyVersionsState {
   }
 
   ReplyVersionsState _record(_ReplyFork fork) {
-    if (_roots.containsKey(fork.childSessionId) || fork.parent.sessionId == fork.childSessionId) return this;
-    return ReplyVersionsState._(host, {..._forks, fork.childSessionId: fork}, _recent);
+    if (_roots.containsKey(fork.childSessionId) ||
+        _ancestryOnly.contains(fork.parent.sessionId) ||
+        fork.parent.sessionId == fork.childSessionId)
+      return this;
+    return ReplyVersionsState._(host, {..._forks, fork.childSessionId: fork}, _recent, _ancestryOnly);
   }
 
   ReplyVersionsState _bind(String childSessionId, int seq) {
     final fork = _forks[childSessionId];
-    if (fork == null || fork.childPromptSeq != null) return this;
+    if (fork == null || fork.childPromptSeq != null || _ancestryOnly.contains(childSessionId)) return this;
     return ReplyVersionsState._(
       host,
       {..._forks, childSessionId: _ReplyFork(fork.parent, childSessionId, seq, fork.edited)},
       _recent,
+      _ancestryOnly,
     );
   }
 
   ReplyVersionsState _select(String sessionId) {
-    if (!_roots.containsKey(sessionId) || _recent.lastOrNull == sessionId) return this;
-    return ReplyVersionsState._(host, _forks, [..._recent.where((id) => id != sessionId), sessionId]);
+    if (!_roots.containsKey(sessionId) || _ancestryOnly.contains(sessionId) || _recent.lastOrNull == sessionId)
+      return this;
+    return ReplyVersionsState._(host, _forks, [..._recent.where((id) => id != sessionId), sessionId], _ancestryOnly);
+  }
+
+  ReplyVersionsState _forget(String id) {
+    if (!_roots.containsKey(id) || _ancestryOnly.contains(id)) return this;
+    final removed = {..._ancestryOnly, id};
+    final needed = _roots.keys.where((id) => !removed.contains(id)).toSet();
+    final forks = Map.of(_forks);
+    // Children are recorded after their parents. Walk back from live sessions:
+    // drop dead leaves; keep only those ancestor edges a survivor still needs.
+    for (final fork in _forks.values.toList().reversed) {
+      if (needed.contains(fork.childSessionId)) {
+        needed.add(fork.parent.sessionId);
+      } else {
+        forks.remove(fork.childSessionId);
+      }
+    }
+    final indexed = {
+      for (final fork in forks.values) ...[fork.childSessionId, fork.parent.sessionId],
+    };
+    return ReplyVersionsState._(host, forks, [
+      for (final last in _recent)
+        if (indexed.contains(last) && !removed.contains(last)) last,
+    ], removed.intersection(indexed));
   }
 
   Map<String, Object?> _toJson() => {
     'forks': [for (final fork in _forks.values) fork.toJson()],
     'recent': _recent,
+    if (_ancestryOnly.isNotEmpty) 'ancestryOnly': _ancestryOnly.toList(),
   };
 
   static ReplyVersionsState _fromJson(HostRef host, Object? raw) {
@@ -197,11 +233,13 @@ class ReplyVersionsState {
     if (entries is List) {
       for (final entry in entries) {
         if (entry is! Map) continue;
-        if (entry case {
-          'parentSessionId': final String parent,
-          'parentPromptSeq': final int seq,
-          'childSessionId': final String child,
-        } when parent.isNotEmpty && child.isNotEmpty && parent != child && !ids.contains(child)) {
+        if (entry
+            case {
+              'parentSessionId': final String parent,
+              'parentPromptSeq': final int seq,
+              'childSessionId': final String child,
+            }
+            when parent.isNotEmpty && child.isNotEmpty && parent != child && !ids.contains(child)) {
           final childSeq = entry['childPromptSeq'];
           forks[child] = _ReplyFork(
             (sessionId: parent, promptSeq: seq),
@@ -214,10 +252,15 @@ class ReplyVersionsState {
       }
     }
     final recent = raw is Map ? raw['recent'] : null;
+    final inactive = raw is Map ? raw['ancestryOnly'] : null;
+    final ancestryOnly = inactive is List ? inactive.whereType<String>().where(ids.contains).toSet() : <String>{};
     return ReplyVersionsState._(
       host,
       forks,
-      recent is List ? recent.whereType<String>().where(ids.contains).toList() : const [],
+      recent is List
+          ? recent.whereType<String>().where((id) => ids.contains(id) && !ancestryOnly.contains(id)).toList()
+          : const [],
+      ancestryOnly,
     );
   }
 }
@@ -283,6 +326,9 @@ class ReplyVersionsController extends AsyncNotifier<ReplyVersionsState> {
   /// The child's first durable resent human prompt is authoritative.
   Future<void> bindChildPrompt(HostRef host, String childSessionId, int childPromptSeq) =>
       _update(host, (index) => index._bind(childSessionId, childPromptSeq));
+
+  /// Call only after the captured host acknowledges permanent deletion.
+  Future<void> forgetDeleted(HostRef host, String sessionId) => _update(host, (index) => index._forget(sessionId));
 
   Future<void> select(HostRef host, String sessionId) => _update(host, (index) => index._select(sessionId));
 }

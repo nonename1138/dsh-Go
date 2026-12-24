@@ -8359,7 +8359,7 @@
   "shellDeleteUnavailable": "Permanent deletion is unavailable. Reconnect or update the host (nothing was archived).",
   "shellDeleteChatConfirmation": "Permanently delete “{title}”?",
   "shellDeleteChatsConfirmation": "{count, plural, =1{Permanently delete 1 chat?} other{Permanently delete {count} chats?}}",
-  "shellDeleteWarning": "Permanently deletes the selected chats and their subagent chats. This can’t be undone.\n\nWorking folders, files, forks, shared attachments, and cloud shares stay intact (remove cloud shares separately). Running or scheduled chats will be skipped.",
+  "shellDeleteWarning": "Permanently deletes the selected chats and their subagent chats. This can’t be undone. Other reply versions are kept unless you select them.\n\nWorking folders, files, forks, shared attachments, and cloud shares stay intact (remove cloud shares separately). Running or scheduled chats will be skipped.",
   "shellDeleteOwnerChanged": "Host or connection changed. Cancel and start deletion again.",
   "shellDeletingChats": "Deleting chats…",
   "shellChatsDeleted": "{count, plural, =1{Permanently deleted 1 chat} other{Permanently deleted {count} chats}}",

@@ -1,10 +1,12 @@
 // Real drawer UI with in-memory hosts and a fake deletion backend only.
 // Never connects to or deletes a user's sessions.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/drawer_view_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/state/reply_versions_state.dart';
 import 'package:dsh_app/state/image_snapshots.dart';
 import 'package:dsh_app/state/session_deletion_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
@@ -154,6 +156,7 @@ void main() {
     expect(find.text('永久删除「A first」？'), findsOneWidget);
     expect(find.textContaining('无法撤销'), findsOneWidget);
     expect(find.textContaining('工作目录、文件、分叉对话、共享附件和云端分享都会保留'), findsOneWidget);
+    expect(find.textContaining('未选中的其他回复版本会保留'), findsOneWidget);
     await tester.tap(find.descendant(of: _confirmation, matching: find.text('取消')));
     await _settle(tester);
     expect(fixture.backend.calls, isEmpty);
@@ -174,6 +177,26 @@ void main() {
     expect(fixture.host.argsOf('workspace/archiveSession'), isEmpty);
     expect(find.text('已永久删除 1 个对话'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('deleting a folded reply version forgets only the acknowledged target', (tester) async {
+    final fixture = await _start(tester);
+    final container = fixture.container;
+    final host = container.read(activeHostProvider);
+    final versions = container.read(replyVersionsProvider.notifier);
+    await versions.recordFork(host, parentSessionId: 's2', parentPromptSeq: 10, childSessionId: 's1', childPromptSeq: 12);
+    await versions.select(host, 's1');
+    await _settle(tester);
+    await _singleConfirmation(tester);
+    expect(fixture.backend.calls, isEmpty);
+    await tester.tap(_confirm);
+    await _settle(tester);
+    expect(fixture.backend.calls.map((call) => call.id), ['s1']);
+    expect(_tile('A second'), findsOneWidget);
+    final stored = jsonDecode((await SharedPreferences.getInstance()).getString(ReplyVersionsController.keyFor(host))!);
+    expect(stored['recent'], isNot(contains('s1')));
+    expect(stored['forks'], isEmpty); // Leaf has no surviving descendants, so no provenance needs it.
+    expect(container.read(replyVersionsProvider).requireValue.sessionIdsFor('s2'), {'s2'});
   });
 
   testWidgets('deletion receipt leaves the real composer visible and tappable after closing the drawer', (

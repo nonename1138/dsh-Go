@@ -29140,7 +29140,7 @@ class L10nEs extends L10n {
 
   @override
   String get shellDeleteWarning =>
-      'Se eliminarán permanentemente los chats seleccionados y sus chats de subagentes. Esta acción no se puede deshacer.\n\nLas carpetas de trabajo, archivos, bifurcaciones, adjuntos compartidos y enlaces en la nube se conservan (elimina los enlaces en la nube aparte). Los chats en ejecución o con tareas programadas se omitirán.';
+      'Se eliminarán permanentemente los chats seleccionados y sus chats de subagentes. Esta acción no se puede deshacer. Se conservan las demás versiones de la respuesta que no selecciones.\n\nLas carpetas de trabajo, archivos, bifurcaciones, adjuntos compartidos y enlaces en la nube se conservan (elimina los enlaces en la nube aparte). Los chats en ejecución o con tareas programadas se omitirán.';
 
   @override
   String get shellDeleteOwnerChanged => 'Cambió el host o la conexión. Cancela e inicia la eliminación de nuevo.';

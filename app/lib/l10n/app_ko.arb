@@ -8359,7 +8359,7 @@
   "shellDeleteUnavailable": "영구 삭제를 지금 사용할 수 없어요. 호스트에 다시 연결하거나 업데이트해 주세요(자동 보관되지 않았어요).",
   "shellDeleteChatConfirmation": "'{title}' 채팅을 영구 삭제할까요?",
   "shellDeleteChatsConfirmation": "채팅 {count}개를 영구 삭제할까요?",
-  "shellDeleteWarning": "선택한 채팅과 하위 서브 에이전트 채팅이 영구 삭제되며 되돌릴 수 없어요.\n\n작업 폴더, 파일, 분기된 채팅, 공유 첨부 파일, 클라우드 공유는 그대로 남아요(클라우드 공유는 별도로 삭제해야 해요). 실행 중이거나 예약 작업이 있는 채팅은 건너뛰어요.",
+  "shellDeleteWarning": "선택한 채팅과 하위 서브 에이전트 채팅이 영구 삭제되며 되돌릴 수 없어요. 선택하지 않은 다른 답변 버전은 삭제되지 않습니다.\n\n작업 폴더, 파일, 분기된 채팅, 공유 첨부 파일, 클라우드 공유는 그대로 남아요(클라우드 공유는 별도로 삭제해야 해요). 실행 중이거나 예약 작업이 있는 채팅은 건너뛰어요.",
   "shellDeleteOwnerChanged": "호스트나 연결이 바뀌어 이전 확인이 무효가 되었어요. 취소한 뒤 다시 진행해 주세요.",
   "shellDeletingChats": "채팅 삭제 중…",
   "shellChatsDeleted": "채팅 {count}개를 영구 삭제했어요",

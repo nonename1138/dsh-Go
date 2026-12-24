@@ -14,6 +14,7 @@ import 'hosts_state.dart';
 import 'image_snapshots.dart';
 import 'read_list_cache.dart';
 import 'read_list_identity.dart';
+import 'reply_versions_state.dart';
 import 'sessions_state.dart';
 
 /// Test seam; production always uses the authenticated Host bridge, never
@@ -141,6 +142,7 @@ class SessionDeletionController extends Notifier<bool> {
     final client = owner.connection.client;
     final identity = ref.read(readListIdentityProvider);
     final snapshots = ref.read(imageSnapshotsProvider);
+    final versions = ref.read(replyVersionsProvider.notifier);
     final snapshotHost = imageSnapshotHost(owner.connection);
     state = true;
     try {
@@ -164,6 +166,13 @@ class SessionDeletionController extends Notifier<bool> {
           unawaited(
             snapshots.removeSession(snapshotHost, id).catchError((Object error) {
               debugPrint('Image snapshot cleanup failed: ${error.runtimeType}');
+            }),
+          );
+          // Update only the captured host even if the screen switched while the
+          // request was in flight. No failed request retires a reply version.
+          unawaited(
+            versions.forgetDeleted(owner.host, id).catchError((Object error) {
+              debugPrint('Reply version cleanup failed: ${error.runtimeType}');
             }),
           );
           // A late response belongs to its old Host, never to a new screen.

@@ -28781,7 +28781,7 @@ class L10nEn extends L10n {
 
   @override
   String get shellDeleteWarning =>
-      'Permanently deletes the selected chats and their subagent chats. This can’t be undone.\n\nWorking folders, files, forks, shared attachments, and cloud shares stay intact (remove cloud shares separately). Running or scheduled chats will be skipped.';
+      'Permanently deletes the selected chats and their subagent chats. This can’t be undone. Other reply versions are kept unless you select them.\n\nWorking folders, files, forks, shared attachments, and cloud shares stay intact (remove cloud shares separately). Running or scheduled chats will be skipped.';
 
   @override
   String get shellDeleteOwnerChanged => 'Host or connection changed. Cancel and start deletion again.';

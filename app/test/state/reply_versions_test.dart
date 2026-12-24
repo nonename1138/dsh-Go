@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dsh_app/state/agents_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/drawer_view_state.dart';
@@ -142,6 +144,40 @@ void main() {
     expect(inherited.index, 1);
     expect(inherited.versions.map((version) => version.sessionId), ['a', 'c', 'd']);
     expect(before.selectionFor('c', 46, availableSessionIds: afterRemoval), isNull);
+  });
+
+  test('deleted ancestors preserve inherited turns but never become navigation targets after restart', () async {
+    final first = start();
+    final versions = first.read(replyVersionsProvider.notifier);
+    await fork(versions, 'a', 10, 'b', childSeq: 14);
+    await fork(versions, 'b', 40, 'c', childSeq: 46);
+    await fork(versions, 'a', 10, 'd', childSeq: 17);
+    await versions.select(local, 'b');
+    await versions.forgetDeleted(local, 'b');
+    await versions.select(local, 'b'); // A stale selection cannot resurrect the deleted version.
+    await fork(versions, 'd', 50, 'e');
+    await versions.bindChildPrompt(local, 'e', 51); // Another turn cannot clear the retirement.
+    await versions.forgetDeleted(local, 'e');
+    final second = start();
+    final restored = await second.read(replyVersionsProvider.future);
+    expect(restored.sessionIdsFor('c'), {'a', 'c', 'd'});
+    expect(restored.drawerGroupId('c'), restored.drawerGroupId('d'));
+    expect(restored.selectionFor('b', 14), isNull);
+    final inherited = restored.selectionFor('c', 14)!;
+    expect(inherited.versions.map((v) => v.sessionId), ['a', 'c', 'd']);
+    final next = second.read(replyVersionsProvider.notifier);
+    await next.forgetDeleted(local, 'a'); // No live root, but two children remain.
+    final noRoot = second.read(replyVersionsProvider).requireValue;
+    expect(noRoot.sessionIdsFor('c'), {'c', 'd'});
+    expect(noRoot.selectionFor('c', 14)!.versions.map((v) => v.sessionId), ['c', 'd']);
+    await next.forgetDeleted(local, 'd');
+    await next.forgetDeleted(local, 'd');
+    await next.forgetDeleted(local, 'c');
+    final prefs = await SharedPreferences.getInstance();
+    final cleaned = jsonDecode(prefs.getString(ReplyVersionsController.keyFor(local))!);
+    expect(cleaned['forks'], isEmpty);
+    expect(cleaned['recent'], isEmpty);
+    expect(cleaned.containsKey('ancestryOnly'), isFalse);
   });
 
   test('an earlier arrow switches back to the most recently opened continuation of its version', () async {
