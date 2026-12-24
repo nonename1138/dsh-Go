@@ -2670,6 +2670,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                             ),
                           ),
                           keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+                          opensOnFocus: viewport.composerOpens,
                           footer: viewport.composerOpens && !isChild
                               ? ComposerModelPill(
                                   selection: sessionId == null ? pendingModel : chat?.model,

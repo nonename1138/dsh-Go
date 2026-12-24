@@ -85,6 +85,40 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
     }
 
+    for (final (size, shouldOpen) in [(const Size(390, 844), true), (const Size(900, 800), false)]) {
+      testWidgets('child composer follows viewport focus policy without a model picker at ${size.width}', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        mockClipboard(tester);
+        final harness = _harness(
+          extra: [
+            subagentParentProvider.overrideWith(
+              (ref, id) => SubagentParent(
+                address: SubagentAddress(parentSessionId: 'p', childSessionId: id, mode: SubagentMode.continuable),
+                label: '子代理',
+                parentTitle: '上级',
+              ),
+            ),
+          ],
+        );
+        await tester.pumpWidget(testApp(const ChatScreen(), overrides: harness.overrides));
+        await pumpFrames(tester);
+        final field = find.byType(TextField);
+        final resting = tester.getSize(field).width;
+        await tester.tap(field);
+        // Too short to trigger the independent long-draft wrapping behavior.
+        await tester.enterText(field, '好');
+        await pumpFrames(tester);
+        final focused = tester.getSize(field).width;
+        expect(focused, shouldOpen ? greaterThan(resting + 20) : moreOrLessEquals(resting, epsilon: 1));
+        expect(find.byKey(const ValueKey('composer-model')), findsNothing);
+        expect(tester.widget<TextField>(field).controller!.text, '好');
+      });
+    }
+
     testWidgets('on a phone the title has the room, the model under it', (tester) async {
       await screen(tester, const Size(390, 844));
       expect(find.byType(ModelChip), findsNothing);
