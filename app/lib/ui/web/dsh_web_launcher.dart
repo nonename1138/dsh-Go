@@ -61,6 +61,15 @@ final dshWebAccessProvider = Provider.autoDispose<DshWebAccess>((ref) {
     case HostKind.local:
       return const LocalDshWeb();
     case HostKind.computer:
+      if (host.isThisComputer) {
+        // The desktop host and an embeddable Web route are independent.
+        // Observe link changes, but also sample now: on the first tap the
+        // status stream might not have delivered its initial event yet.
+        ref.watch(hostLinkStatusProvider(host));
+        if (ref.watch(hostLinkProvider(host))?.status.isConnected == true) {
+          return NoDshWeb(appL10n.webHostUnavailable);
+        }
+      }
       return NoDshWeb(appL10n.webConnectHostFirst(ref.watch(hostNameProvider(host)) ?? appL10n.commonRemoteHost));
     case HostKind.relay:
       final os = ref.watch(operatingSystemProvider);
