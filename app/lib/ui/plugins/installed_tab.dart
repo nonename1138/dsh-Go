@@ -88,20 +88,15 @@ class _InstalledPluginsSliverState extends ConsumerState<InstalledPluginsSliver>
           if (cached == null) ref.watch(nativePluginTitleProvider(bundle.name)),
         ]);
 
-    final installed = [
-      for (final b in bundles)
-        if (group(b) == BundleGroup.installed && matchesBundle(b)) b,
-    ];
+    final userInstalled = ref.watch(installedPluginRowsProvider) ?? const <PluginBundle>[];
+    final installed = userInstalled.where(matchesBundle).toList(growable: false);
     final official = [
       for (final b in bundles)
         if (group(b) == BundleGroup.official && matchesBundle(b)) b,
       for (final b in bundles)
         if (group(b) == BundleGroup.onDemand && matchesBundle(b)) b,
     ];
-    final listed = {
-      for (final b in bundles)
-        if (group(b) == BundleGroup.installed) b.name,
-    };
+    final listed = {for (final b in userInstalled) b.name};
     final pending = [
       for (final job in jobs.values)
         if (!view.readOnly &&

@@ -503,6 +503,21 @@ final pluginListViewProvider = Provider.autoDispose<ReadListView<CachedPlugins>>
   );
 });
 
+/// The unfiltered user-installed section, shared by its page and its settings badge.
+/// Preserve the stored group: the display-only snapshot deliberately has no error details.
+final installedPluginRowsProvider = Provider.autoDispose<List<PluginBundle>?>((ref) {
+  final view = ref.watch(pluginListViewProvider);
+  if (view.value case final snapshot?) {
+    return [
+      for (final row in snapshot.rows)
+        if (row.group == BundleGroup.installed) row.bundle,
+    ];
+  }
+  if (view.readOnly && !view.authoritative) return null;
+  final bundles = ref.watch(installedPluginsProvider).value;
+  return bundles?.where((b) => bundleGroup(b) == BundleGroup.installed).toList(growable: false);
+});
+
 /// Install state of a market entry against the installed list.
 enum MarketInstallStatus { notInstalled, installed, updateAvailable }
 

@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/plugins/native/native_state.dart';
 import 'package:dsh_app/state/plugins_state.dart';
+import 'package:dsh_app/state/read_list_cache.dart';
+import 'package:dsh_app/ui/common/list_page_row.dart';
+import 'package:dsh_app/ui/settings/settings_screen.dart';
+import 'package:dsh_app/ui/settings/settings_widgets.dart';
 import 'package:dsh_app/ui/plugins/installed_tab.dart';
 import 'package:dsh_app/ui/plugins/plugins_screen.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
@@ -69,6 +73,77 @@ void main() {
     return ProviderScope.containerOf(tester.element(find.byType(PluginsScreen)));
   }
 
+  Finder settingsPluginRow() =>
+      find.byWidgetPredicate((w) => w is SettingsTile && w.spot?.title(appL10n) == appL10n.hubPlugins);
+
+  testWidgets('settings plugin count is precisely the unfiltered installed group, not the whole host catalog', (
+    tester,
+  ) async {
+    // Even a selected broken dependency stays in the installed group if its row is diagnostic-only.
+    carrier.handlers['pluginManager/listBundles'] = (_) => [
+      ..._bundles,
+      bundleJson('selected-broken', installed: false, enabled: true, error: {'code': 'not-bundle'}),
+    ];
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 2400);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      testApp(
+        const SettingsScreen(),
+        overrides: [...pluginOverrides(fakeHost(client)), nativeBridgeProvider.overrideWithValue(bridge)],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = settingsPluginRow();
+    expect(row, findsOneWidget);
+    final badge = tester.widget<SettingsTile>(row).value as Text?;
+    expect(badge?.data, appL10n.hubValuePlugins(4));
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final installedCard = find.byWidgetPredicate((w) => w is ListPageCard && w.title == appL10n.commonInstalled);
+    expect(installedCard, findsOneWidget);
+    final visible = tester.widgetList<BundleTile>(
+      find.descendant(of: installedCard, matching: find.byType(BundleTile)),
+    );
+    expect(visible.map((item) => item.bundle.name).toSet(), {
+      'memo-box',
+      'approval-gate',
+      'sleeping-addon',
+      'selected-broken',
+    });
+    expect(badge?.data, appL10n.hubValuePlugins(visible.length));
+  });
+
+  for (final cached in [false, true]) {
+    testWidgets(
+      'settings does not show a retired host total when its plugin list is ${cached ? "cached" : "unknown"}',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 2400);
+        addTearDown(tester.view.reset);
+        final old = CachedPlugins([
+          PluginBundle.fromJson(
+            bundleJson('selected-broken', installed: false, enabled: true, error: {'code': 'not-bundle'}),
+          ),
+        ]);
+        await tester.pumpWidget(
+          testApp(
+            const SettingsScreen(),
+            overrides: [
+              ...pluginOverrides(fakeHost(client)),
+              nativeBridgeProvider.overrideWithValue(bridge),
+              pluginListViewProvider.overrideWithValue(
+                ReadListView<CachedPlugins>(value: cached ? old : null, readOnly: true, status: ReadListStatus.offline),
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        final row = tester.widget<SettingsTile>(settingsPluginRow());
+        expect((row.value as Text?)?.data, cached ? appL10n.hubValuePlugins(1) : null);
+      },
+    );
+  }
   testWidgets('installed search filters package names and all provided translations', (tester) async {
     await pump(tester);
     final reads = carrier.argsOf('pluginManager/listBundles').length;
