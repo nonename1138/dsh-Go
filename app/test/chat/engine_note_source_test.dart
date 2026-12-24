@@ -28,6 +28,7 @@ const _engineNotes = {
   'user-question-reply': '{"kind":"answer_to_pending_question","tool":"ask_user_question"}',
   'tool-goal': 'The goal is complete; wrap up.',
   'ptc-mode': 'Images from the dispatched tool call.',
+  'plugin:openviking-memory': '<openviking-context source="session-history">fixture only</openviking-context>',
 };
 
 Map<String, Object?> _note(String kind, {String id = 'note-1', Map<String, Object?> extra = const {}}) =>
@@ -54,6 +55,49 @@ void main() {
       });
     }
   }
+
+  testWidgets('restored OpenViking metadata, not the wording, distinguishes a model note from a human prompt', (tester) async {
+    final h = PendingNoticeHarness();
+    addTearDown(h.dispose);
+    await h.mount(tester);
+    final text = _engineNotes['plugin:openviking-memory']!;
+    h.snapshot([
+      pendingMessage(id: 'legacy', text: text, source: {'kind': 'plugin', 'plugin': 'openviking-memory'}),
+      pendingMessage(id: 'human', text: text, source: {'kind': 'user', 'rpcId': 'human', 'plugin': 'openviking-memory'}),
+      pendingMessage(id: 'other', text: text, source: {'kind': 'plugin:another-producer'}),
+      pendingMessage(id: 'unattributed', text: text, source: {'kind': 'plugin'}),
+    ], slot: 'next-turn');
+    h.running(true);
+    await h.settle(tester);
+    expect(h.state.pending.map((p) => p.requestId), ['human', 'other', 'unattributed']);
+    expect(h.client.calls, isEmpty);
+  });
+
+  testWidgets('a live OpenViking insertion cannot make a queued user bubble or retract control', (tester) async {
+    final h = PendingNoticeHarness();
+    addTearDown(h.dispose);
+    await h.mount(tester);
+    h.snapshot(const []);
+    await h.settle(tester);
+    h.splice([
+      _note('plugin:openviking-memory', extra: {'plugin': 'openviking-memory'}),
+      pendingMessage(id: 'legacy', text: _engineNotes['plugin:openviking-memory']!,
+          source: {'kind': 'plugin', 'plugin': 'openviking-memory'}),
+    ]);
+    await h.settle(tester);
+    expect(h.state.pending, isEmpty);
+    expect(find.byType(UserBubble), findsNothing);
+    expect(find.text('撤回'), findsNothing);
+    expect(h.client.calls, isEmpty);
+  });
+
+  test('matching an old pending prompt also honors the explicit producer identity', () {
+    final local = PendingPrompt(requestId: 'local', text: 'same', time: DateTime(2026));
+    final copy = local.placed('item', InboxSlot.nextTurn, source: const MessageSource('plugin', {'plugin': 'openviking-memory'}));
+    expect(copy.isAutomatic, isTrue);
+    final human = local.placed('item', InboxSlot.nextTurn, source: const MessageSource('user', {'plugin': 'openviking-memory'}));
+    expect(human.isAutomatic, isFalse);
+  });
 
   testWidgets('a live insertion during an idle chat stays out of it too', (tester) async {
     final h = PendingNoticeHarness();

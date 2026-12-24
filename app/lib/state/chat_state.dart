@@ -49,6 +49,8 @@ enum InboxSlot {
   nextTurn,
 }
 
+const _openVikingMemorySource = 'plugin:openviking-memory';
+
 /// `source.kind`s DSH (0.2.1-rc.4) puts in an agent inbox on its own, through
 /// `agent.inject` / `steer` / `followup`: context for the model that the
 /// next turn takes along. DSH Web leaves them out of the chat (it shows only
@@ -81,7 +83,16 @@ const engineNoteSources = {
   // for the next step.
   'tool-goal',
   'ptc-mode',
+  // OpenViking's session-created hook injects model-only context into the inbox.
+  _openVikingMemorySource,
 };
+
+/// Older session histories may use the legacy plugin kind with an explicit
+/// producer id. Do not guess a producer from the text or from an unknown kind.
+String _pendingSourceKind(MessageSource source) =>
+    source.kind == 'plugin' && source.raw['plugin'] == 'openviking-memory'
+    ? _openVikingMemorySource
+    : source.kind;
 
 /// A prompt the transcript has not echoed yet: sent from this device, or seen
 /// waiting in the agent inbox (sent elsewhere, or before the app restarted).
@@ -226,7 +237,7 @@ class PendingPrompt {
     inboxId: inboxId,
     slot: slot,
     resendable: resendable,
-    sourceKind: source?.kind ?? sourceKind,
+    sourceKind: source == null ? sourceKind : _pendingSourceKind(source),
     sourceForm: source == null
         ? sourceForm
         : switch (source.raw['form']) {
@@ -1406,7 +1417,7 @@ class ChatController extends Notifier<ChatState> {
             slot: slotOf(q),
             // Attachments sent elsewhere have no bytes here to send again.
             resendable: q.message.source.isHuman && q.message.parts.every((p) => p is TextPart),
-            sourceKind: q.message.source.kind,
+            sourceKind: _pendingSourceKind(q.message.source),
             sourceForm: switch (q.message.source.raw['form']) {
               final String form => form,
               _ => null,
