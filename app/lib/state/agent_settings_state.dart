@@ -75,6 +75,7 @@ class AgentChatDefaults {
     this.effort,
     this.loaded = false,
     this.learned = false,
+    this.cleared = const {},
     this.models = const [],
     this.modes = const [],
     this.efforts = const [],
@@ -94,6 +95,10 @@ class AgentChatDefaults {
       effort: pick('effort'),
       loaded: true,
       learned: map['learned'] == true,
+      cleared: {
+        for (final k in const ['model', 'mode', 'effort'])
+          if (map.containsKey(k) && map[k] == null) k,
+      },
       models: options('models'),
       modes: options('modes'),
       efforts: options('efforts'),
@@ -108,6 +113,9 @@ class AgentChatDefaults {
   final String? model;
   final String? mode;
   final String? effort;
+
+  /// Explicit choices to leave a field to the backend. Missing local picks are not resets.
+  final Set<String> cleared;
 
   /// True once local storage has been read (prevents syncing empty defaults before load).
   final bool loaded;
@@ -131,9 +139,9 @@ class AgentChatDefaults {
       for (final option in options) {'id': option.id, 'label': option.label, 'description': ?option.description},
     ];
     return {
-      'model': ?model,
-      'mode': ?mode,
-      'effort': ?effort,
+      if (model != null || cleared.contains('model')) 'model': model,
+      if (mode != null || cleared.contains('mode')) 'mode': mode,
+      if (effort != null || cleared.contains('effort')) 'effort': effort,
       'learned': learned,
       'models': rows(models),
       'modes': rows(modes),
@@ -203,7 +211,14 @@ Future<AgentChatDefaults> readAgentChatDefaults(HostRef host, String backend) as
       final defaults = AgentChatDefaults.fromJson(jsonDecode(stored));
       if (defaults.learned) return defaults;
       // A mode picked before any session keeps its place among the known ones.
-      return AgentChatDefaults(mode: defaults.mode, modes: agentKnownModes(backend), loaded: true);
+      return AgentChatDefaults(
+        model: defaults.model,
+        mode: defaults.mode,
+        effort: defaults.effort,
+        cleared: defaults.cleared,
+        modes: agentKnownModes(backend),
+        loaded: true,
+      );
     }
   } catch (_) {}
   return AgentChatDefaults(modes: agentKnownModes(backend), loaded: true);
@@ -216,6 +231,7 @@ class AgentHostDefaultsController extends Notifier<AgentChatDefaults> {
   AgentHostDefaultsController(this._arg);
 
   final AgentHostBackend _arg;
+  Future<void> _pendingWrite = Future<void>.value();
 
   @override
   AgentChatDefaults build() {
@@ -234,6 +250,10 @@ class AgentHostDefaultsController extends Notifier<AgentChatDefaults> {
       mode: identical(mode, _keep) ? d.mode : mode as String?,
       effort: identical(effort, _keep) ? d.effort : effort as String?,
       loaded: true,
+      cleared: {
+        for (final entry in {'model': model, 'mode': mode, 'effort': effort}.entries)
+          if (entry.value == null || (identical(entry.value, _keep) && d.cleared.contains(entry.key))) entry.key,
+      },
       learned: d.learned,
       models: d.models,
       modes: d.modes,
@@ -251,6 +271,7 @@ class AgentHostDefaultsController extends Notifier<AgentChatDefaults> {
       mode: d.mode,
       effort: d.effort,
       loaded: true,
+      cleared: d.cleared,
       learned: true,
       models: caps.models,
       modes: caps.modes,
@@ -267,6 +288,7 @@ class AgentHostDefaultsController extends Notifier<AgentChatDefaults> {
       mode: d.mode,
       effort: d.effort,
       loaded: true,
+      cleared: d.cleared,
       learned: d.learned,
       models: d.models,
       modes: d.modes,
@@ -278,7 +300,14 @@ class AgentHostDefaultsController extends Notifier<AgentChatDefaults> {
 
   /// Read, change and write against storage, not [state], which may not have
   /// loaded yet.
-  Future<void> _update(AgentChatDefaults Function(AgentChatDefaults) change) async {
+  Future<void> _update(AgentChatDefaults Function(AgentChatDefaults) change) {
+    // A user pick and a simultaneous capability refresh update the same entry.
+    final write = _pendingWrite.then((_) => _write(change));
+    _pendingWrite = write.catchError((Object _) {});
+    return write;
+  }
+
+  Future<void> _write(AgentChatDefaults Function(AgentChatDefaults) change) async {
     final next = change(await readAgentChatDefaults(_arg.host, _arg.backend));
     try {
       await (await SharedPreferences.getInstance()).setString(

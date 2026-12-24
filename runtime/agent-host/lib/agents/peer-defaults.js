@@ -24,10 +24,22 @@ export class PeerDefaults {
     return (await this.#read())[agent] ?? {};
   }
 
-  /** Agents not named keep what they have. */
+  /** Per field: absent means no preference here, null means explicitly reset. */
   keep(defaults) {
     const op = this.#writing.then(async () => {
-      const before = await this.#read(), all = { ...before, ...clean(defaults) };
+      const before = await this.#read(), edits = new Map(Object.entries(before));
+      for (const [agent, picked] of Object.entries(defaults ?? {})) {
+        if (!picked || typeof picked !== 'object' || Array.isArray(picked)) continue;
+        const next = { ...edits.get(agent) };
+        for (const part of PARTS) {
+          if (!Object.hasOwn(picked, part)) continue;
+          if (picked[part] === null) delete next[part];
+          else if (valid(picked[part])) next[part] = picked[part];
+        }
+        if (Object.keys(next).length) edits.set(agent, next);
+        else edits.delete(agent);
+      }
+      const all = Object.fromEntries(edits);
       const snapshot = JSON.stringify(all);
       if (snapshot === JSON.stringify(before)) return;
       await mkdir(dirname(this.#file), { recursive: true, mode: 0o700 });
@@ -50,9 +62,10 @@ export class PeerDefaults {
   }
 }
 
+const valid = value => typeof value === 'string' && value.length > 0 && value.length <= 512;
 const clean = defaults => Object.fromEntries(
   Object.entries(defaults ?? {})
     .filter(([, picked]) => picked && typeof picked === 'object' && !Array.isArray(picked))
     .map(([agent, picked]) => [agent,
-      Object.fromEntries(PARTS.filter(part => typeof picked[part] === 'string' && picked[part] && picked[part].length <= 512).map(part => [part, picked[part]]))]),
+      Object.fromEntries(PARTS.filter(part => valid(picked[part])).map(part => [part, picked[part]]))]),
 );

@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dsh_app/desktop/platform.dart';
+import 'package:dsh_app/state/agent_settings_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hive_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
@@ -155,7 +156,7 @@ void main() {
     });
 
     final phoneHost = _FakeHiveHost('phone', 'Phone', ['dsh', 'claude']);
-    final remoteHost = _FakeHiveHost('pc', 'Study PC', ['claude', 'codex']);
+    final remoteHost = _FakeHiveHost('pc', 'Study PC', ['claude', 'codex', 'acp:unconfigured']);
     final phoneClient = phoneHost.client();
     final pcClient = remoteHost.client();
     addTearDown(phoneClient.close);
@@ -218,6 +219,24 @@ void main() {
       'claude': 'bypassPermissions',
       'codex': 'full-access',
     });
+    final remoteDefaults = container.read(
+      agentHostDefaultsProvider((host: pcHost, backend: 'acp:unconfigured')).notifier,
+    );
+    Map? currentWire() =>
+        (remoteHost.requests.where((r) => r['op'] == 'peer-defaults').last['defaults'] as Map)['acp:unconfigured'] as Map?;
+    await remoteDefaults.pick(model: 'selected-model');
+    await waitUntil(() => currentWire()?['model'] == 'selected-model');
+    expect(currentWire(), {'model': 'selected-model'}, reason: 'do not author a permission mode or effort');
+    await remoteDefaults.pick(model: null);
+    await waitUntil(() => currentWire()?.containsKey('model') == true && currentWire()?['model'] == null);
+    expect(currentWire(), {'model': null}, reason: 'only an explicit user action resets that field');
+    final persisted = await readAgentChatDefaults(pcHost, 'acp:unconfigured');
+    expect(persisted.cleared, {'model'}, reason: 'a reset survives restarting before a connection');
+    await Future.wait([remoteDefaults.pick(model: 'M2'), remoteDefaults.pick(effort: 'high')]);
+    final both = await readAgentChatDefaults(pcHost, 'acp:unconfigured');
+    expect((both.model, both.effort, both.cleared.isEmpty), ('M2', 'high', true),
+        reason: 'overlapping local changes do not erase a different field or resurrect its reset');
+
   });
 
   test('HiveCell.mode follows liveSession > seatMode > hostDefaultMode and projects syntheticBypass', () {

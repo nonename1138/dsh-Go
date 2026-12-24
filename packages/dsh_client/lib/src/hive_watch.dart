@@ -563,12 +563,23 @@ class HiveWatch {
 
   /// What sessions agents open for each other start with, by agent: the person's picks
   /// for new chats. Hosts from before this are left alone.
-  Future<void> keepDefaults(Map<String, ({String? model, String? mode, String? effort})> defaults) =>
-      _channel.request('peer-defaults', {
-        'defaults': defaults.map(
-          (agent, picked) => MapEntry(agent, {'model': ?picked.model, 'mode': ?picked.mode, 'effort': ?picked.effort}),
-        ),
-      });
+  Future<void> keepDefaults(
+    Map<String, ({String? model, String? mode, String? effort})> defaults, {
+    Map<String, Set<String>> cleared = const {},
+  }) async {
+    final payload = <String, Map<String, String?>>{};
+    for (final entry in defaults.entries) {
+      final picked = entry.value;
+      final reset = cleared[entry.key] ?? const <String>{};
+      final row = <String, String?>{
+        if (picked.model != null || reset.contains('model')) 'model': picked.model,
+        if (picked.mode != null || reset.contains('mode')) 'mode': picked.mode,
+        if (picked.effort != null || reset.contains('effort')) 'effort': picked.effort,
+      };
+      if (row.isNotEmpty) payload[entry.key] = row;
+    }
+    if (payload.isNotEmpty) await _channel.request('peer-defaults', {'defaults': payload});
+  }
 
   static String? _trimmedNonEmpty(String? value) {
     final trimmed = value?.trim();

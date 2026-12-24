@@ -50,7 +50,7 @@ test("sessions agents open for each other start with the person's picks, also af
   await first.peers.open('claude', '/w'); await first.peers.open('codex', '/w');
   assert.deepEqual(fake.set, [['claude', 'model', 'opus'], ['claude', 'mode', 'acceptEdits'], ['codex', 'effort', 'high']]);
   assert.match(warned.join(), /codex\/s2 did not take its usual model \(no such model\)/);
-  await first.keepPeerDefaults({ codex: {} });
+  await first.keepPeerDefaults({ codex: { model: null, effort: null } });
   await first.dispose();
 
   fake.set.length = 0;

@@ -67,20 +67,38 @@ final _hiveDefaultsProvider = Provider.autoDispose.family<void, _HiveHostClient>
   );
   if (agents.isEmpty) return;
   final defaults = <String, ({String? model, String? mode, String? effort})>{};
+  final cleared = <String, Set<String>>{};
   var allLoaded = true;
   for (final id in agents.split('\n')) {
     final picked = ref.watch(
-      agentHostDefaultsProvider((host: target.host, backend: id))
-          .select((d) => (loaded: d.loaded, model: d.model, mode: d.mode, effort: d.effort)),
+      agentHostDefaultsProvider((host: target.host, backend: id)).select(
+        (d) => (
+          loaded: d.loaded,
+          model: d.model,
+          mode: d.mode,
+          effort: d.effort,
+          clearModel: d.cleared.contains('model'),
+          clearMode: d.cleared.contains('mode'),
+          clearEffort: d.cleared.contains('effort'),
+        ),
+      ),
     );
     if (!picked.loaded) {
       allLoaded = false;
     } else {
       defaults[id] = (model: picked.model, mode: picked.mode, effort: picked.effort);
+      if (picked.clearModel || picked.clearMode || picked.clearEffort) {
+        cleared[id] = {if (picked.clearModel) 'model', if (picked.clearMode) 'mode', if (picked.clearEffort) 'effort'};
+      }
     }
   }
   if (!allLoaded) return;
-  unawaited(ref.read(hiveWatchProvider(target.client)).keepDefaults(defaults).then((_) {}, onError: (Object _) {}));
+  unawaited(
+    ref
+        .read(hiveWatchProvider(target.client))
+        .keepDefaults(defaults, cleared: cleared)
+        .then((_) {}, onError: (Object _) {}),
+  );
 });
 
 /// Keeps this phone's cross-device [HiveNode] bridge alive while connected to a paired
