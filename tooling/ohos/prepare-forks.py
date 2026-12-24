@@ -9,7 +9,7 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
@@ -44,7 +44,8 @@ def tree(root, ignored=()):
                 raise ValueError('non-regular package member: ' + str(path))
             data = path.read_bytes()
             rows.append({'path': relative, 'bytes': len(data), 'sha256': sha(data)})
-    rows.sort(key=lambda row: Path(row['path']))
+    # Keep the original POSIX component order regardless of the build host.
+    rows.sort(key=lambda row: PurePosixPath(row['path']))
     data = json.dumps(rows, ensure_ascii=False, separators=(',', ':')).encode()
     return rows, sha(data)
 

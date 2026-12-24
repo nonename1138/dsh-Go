@@ -2,9 +2,10 @@
 """Installed-path contracts; fixtures are not an ohpm install or compilation."""
 import hashlib
 import importlib.util
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 HELPER = Path(__file__).resolve().parents[1] / 'prepare-forks.py'
@@ -17,6 +18,33 @@ TARGET = 'src/main/ets/Target.ets'
 ENTRIES = {PACKAGE: {'nativePackage': PACKAGE, 'nativeSubdir': 'ohos',
                      'targets': {'ohos/' + TARGET: {
                          'afterSha256': hashlib.sha256(PAYLOAD).hexdigest()}}}}
+
+class ManifestOrder(unittest.TestCase):
+    def sha_for(self, names, flavour):
+        # Real file I/O on the current host; vary only the module's legacy
+        # interpretation of each manifest path, never the fixture filesystem.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in names:
+                file = root / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(name.encode())
+            with patch.object(FORKS, 'Path', flavour):
+                rows, digest = FORKS.tree(root)
+        return [r['path'] for r in rows], digest
+
+    def test_mixed_case_has_the_same_order_in_both_host_flavours(self):
+        names = ['a.txt', 'B.txt']
+        posix = self.sha_for(names, PurePosixPath)
+        self.assertEqual(posix[0], ['B.txt', 'a.txt'])
+        self.assertEqual(self.sha_for(list(reversed(names)), PureWindowsPath), posix)
+
+    def test_nested_paths_keep_the_existing_posix_component_order(self):
+        # Sorting whole strings would silently change existing Linux manifests.
+        names = ['dir.ets', 'dir/data']
+        for flavour in [PurePosixPath, PureWindowsPath]:
+            with self.subTest(flavour=flavour):
+                self.assertEqual(self.sha_for(names, flavour)[0], ['dir/data', 'dir.ets'])
 
 
 class InstalledPaths(unittest.TestCase):
