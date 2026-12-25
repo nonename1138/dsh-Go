@@ -1,0 +1,32 @@
+# Only invoked in a disposable CI checkout *after* the historical app's normal
+# simulator build. Does not modify the checked-in production project or targets.
+require 'xcodeproj'
+project = Xcodeproj::Project.open(ARGV.fetch(0))
+runner = project.targets.find { |target| target.name == 'Runner' }
+raise 'Missing Runner' unless runner
+name = 'Gesture2046UITests'
+raise 'Unexpected existing gesture target' if project.targets.any? { |target| target.name == name }
+ui = project.new_target(:ui_test_bundle, name, :ios, '17.0', project.products_group, :swift)
+group = project.main_group.new_group(name, name)
+source = group.new_file('Gesture2046Tests.swift')
+ui.add_file_references([source])
+ui.add_dependency(runner)
+attributes = project.root_object.attributes
+attributes['TargetAttributes'] ||= {}
+attributes['TargetAttributes'][ui.uuid] ||= {}
+attributes['TargetAttributes'][ui.uuid]['TestTargetID'] = runner.uuid
+ui.build_configurations.each do |config|
+  config.build_settings['TEST_TARGET_NAME'] = 'Runner'
+  config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'io.github.ccch1mneyyy.dshgo.Gesture2046UITests'
+  config.build_settings['GENERATE_INFOPLIST_FILE'] = 'YES'
+  config.build_settings['SWIFT_VERSION'] = '5.0'
+  config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
+  config.build_settings['TARGETED_DEVICE_FAMILY'] = '1'
+end
+# Preserve Flutter Runner's existing scheme (including its required preaction)
+# but write a separate CI-only scheme. Only the isolated new UI target is tested.
+scheme = Xcodeproj::XCScheme.new(File.join(ARGV.fetch(0), 'xcshareddata/xcschemes/Runner.xcscheme'))
+scheme.add_build_target(ui, false)
+scheme.add_test_target(ui)
+scheme.save_as(ARGV.fetch(0), name, true)
+project.save
