@@ -1,4 +1,4 @@
-# #3706 actual Android emulator route proof (test-only, SDK host dependencies v4)
+# #3706 actual Android emulator route proof (test-only, mandatory native evidence v5)
 Exactly two initial API33 jobs, baseline da15c4d81b3c56b58c070838898fcb7a3df33d73 versus candidate f5919cd7c7bb47929c96c0c248acafcb941ee20d, same AOSP system image package. GitHub standard public ubuntu-24.04 x64 runners only; no paid runner, release, account, secrets, app permission changes, or external issue comments. The probe imports the actual historic app DeviceAttachmentPicker and forumImagePickerProvider and copies only an identical standalone Dart entrypoint into each temporary checkout. No production files or lock changed.
 
 Each case freshly launches the test app. The app-originated intent is captured using Android ActivityTaskManager START and exact app UID; the visible system component and cancel callback are recorded separately. The old Android13 GET_CONTENT can legitimately be resolved by Android's policy to the visual picker; we do not claim old UI red if the visible component is the same. The expected app-originated action is GET_CONTENT on API33 baseline, PICK_IMAGES on API33 fixed; at API36+ both old and new should PICK_IMAGES. The verified baseline is expected to have `app_visual_contract_met=false`, while the verified fixed ref should have `app_visual_contract_met=true`. The baseline may still visually show PhotoPicker; this is not proof of the Redmi UI symptom. No result based on a Dart fake, canned callback, forced system selector, or forced grants.
@@ -35,3 +35,73 @@ The disposable standard Ubuntu 24.04 runner now verifies those exact official SD
 Only if missing mapped libraries exist: prepare a temporary signed Ubuntu Noble/main+universe source list and fresh list/cache state, verify Ubuntu archive keyring and exact candidate origin/version, simulate and install exactly the pinned measured packages with ordinary apt dependencies, no recommends, no removals or package-upgrade command. No third-party package repositories, daemon/desktop installs, arbitrary scripts, root emulator, security flags or global apt config edits. Re-run the entire verified loader trace after this one transaction and require zero missing libraries. Then execute the real official SDK `emulator -version`, not a fabricated success. The same nonroot, exactly-group-refreshed runner context performs the actual `-accel-check` and identical Pixel AVD creation before the expensive Android app build. The existing actual process identity/capability/group/KVM-device verification and real emulator boot/UI probe are unchanged. Any disagreement is a blocker; no software-acceleration fallback and no newer SDK substitution. v4 preparation does not authorize another execution.
 
 Synthetic dependency tests cover actual missing-Pulse output, no-op and deduplicated package plans, correct Noble t64 PNG package, unknown/optional/base-loader and ABI errors, exact signed Ubuntu candidate versus foreign/mixed/local/absent sources, and verified SDK manifest/hash/symlink/extra loader candidate gates (21 checks). The unchanged 13 path tests remain separate. Official Google SDK index: https://dl.google.com/android/repository/repository2-1.xml ; Android Linux build/runtime requirements (not a script to copy): https://android.googlesource.com/platform/external/qemu/+/refs/heads/emu-main-dev/android/docs/LINUX-DEV.md ; official Ubuntu Noble library files: https://packages.ubuntu.com/noble/amd64/libpulse0/filelist ; official emulator commands: https://developer.android.com/studio/run/emulator-commandline . The actual historical Android release refs retain compileSdk and NDK from the same pinned Flutter SDK; both x64 flavor and deliberate targetSdk28 remain unchanged. No mobile behavior has been verified by these host checks.
+
+## v5 false-green harness correction (no dsh-Go production change)
+
+The actual v4 paired run 51787161080 (base job 160099848993, fixed
+160099849576) reported successful jobs, but that was **not proof of Android
+picker behavior**. Both exact ZIP artifacts contain real preflight and APK SHA
+receipts, 90 verified official emulator files, all 26 loader traces resolved
+after the one official Ubuntu libpulse0 installation, stock API33 x86_64 image
+revision 2, actual KVM acceleration, and the real `after_exec` process identity.
+Both stop there: there is no `after_boot`, no APK installation receipt, no
+`result.json`, no cancel or selection evidence. The real boot job logs after
+the initial KVM check contain only the ADB server's normal startup messages
+then the upload step. The exact source version of the missing final behavior
+is unchanged from v1.
+
+The old workflow sent the commands for a long refreshed same-user Bash
+session on its standard input (`bash -s < <script>` effectively). The official
+ADB shell client can forward that same standard input to a remote shell
+command even when used for a simple property query. A benign local stdin
+draining child reproduced the structural error: apparent exit 0 with the
+post-child completion command never executed. This matches the observed
+after-exec-only v4 evidence, although the v4 logs do not individually trace
+which ADB call consumed the remaining script. A status code cannot establish
+native success. Official AOSP implementation:
+https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/client/commandline.cpp .
+The normal `adb shell -n` option prevents reading standard input.
+
+v5 moves **all** three refreshed same-user scopes to checked-in script files
+executed with standard input explicitly closed. Each scope also closes its
+own stdin, the ADB shell property/UI calls use `-n`, and the Python probe uses
+subprocess stdin DEVNULL. The prebuild check must reach its completion marker;
+the boot path records actual ordered phases from emulator exec and ADB
+connection, through verified API/ABI/fingerprint/boot property and actual
+process identity, successful APK installation, native probe launch and
+completion. Cleanup preserves the original exit status. The published Dart
+fixture is byte-identical. Python UI actions and color decoding are unchanged;
+the added receipt fields record the installed package/activity/UID, matched
+app-originating ActivityTaskManager START action and its exact observed UID,
+fresh probe start marker, and parsed synthetic callback marker. No actual
+model, accounts, access grants, new native app behavior, KVM/device mode
+changes, package permission expansion, root emulator, or production files.
+
+A separate parent workflow step **must** parse and validate actual
+`result.json`, both real process checks, six ordered phases, actual APK
+install success, expected historical tree/fixture and stock Android boot
+receipts. It requires exactly three actual multi/one/forum launches with
+expected old GET_CONTENT vs fixed PICK_IMAGES, observed stock picker
+foreground, canceled callback count 0, and on fixed exactly 2 returned
+synthetic red/blue images and 1 returned red or blue image. Base selection
+was deliberately not tested. The paired artifact job independently rechecks
+both full receipts and compares exact platform fingerprint, image, fixture
+hashes and matching toolchain. No native result, missing marker, malformed or
+wrong result, subprocess premature EOF even with exit 0, wrong UID/action,
+or incomplete selection fails; these conditions cannot be turned green by
+stdout or the child exit code. The 31 synthetic contract tests (including
+the actual generic EOF counterexample and file-backed success control) are
+new gate tests, not Android behavior evidence. Both actual v4 artifact ZIPs
+were independently rejected by the new gate; even adding only the new
+prebuild marker to disposable negative copies leaves their actual
+after-exec-only process receipts insufficient. The unchanged 13 path and
+21 host dependency regression checks are separate.
+
+The original two API33 historical source refs, official emulator archive,
+image/toolchain, apt transaction scope, same unprivileged account and
+dedicated group and KVM mode/identity/capability launch checks are unchanged.
+Only a newly authorized paired v5 run that meets every required native
+predicate can produce new behavior evidence. It is still stock Android
+API33 emulation, not the reporter's Redmi ROM nor real hardware, and a
+baseline visually rerouted by Android into PhotoPicker remains distinct from
+the app-originating GET_CONTENT action. Do not infer API36/37 controls.

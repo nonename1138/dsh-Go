@@ -1,7 +1,7 @@
-name: Isolated Android picker #3706 (SDK host dependencies v4)
+name: Isolated Android picker #3706 (mandatory native evidence v5)
 on:
   push:
-    branches: [test/platform-android-picker-3706-v4]
+    branches: [test/platform-android-picker-3706-v5]
     paths: ['.github/workflows/retro-android-picker-3706.yml', 'ci/retro3706/**']
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   picker:
-    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-android-picker-3706-v4'
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-android-picker-3706-v5'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -87,15 +87,8 @@ jobs:
           test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$device_before" || blocked 'device identity, owner, group or mode changed'
           # sudo runs this subshell AS the same ordinary runner account,
           # reinitializing its supplemental groups; never start an emulator as root.
-          /usr/bin/sudo -n -H -u "$runner_user" -- /bin/bash -s -- "$runner_uid" "$runner_gid" "$expected" "$device_before" <<'CHECK'
-          set -euo pipefail
-          test "$(id -u)" = "$1" && test "$(id -ru)" = "$1" && test "$1" != 0 || exit 1
-          test "$(id -g)" = "$2" && test "$(id -rg)" = "$2" || exit 1
-          actual="$(id -G | tr ' ' '\n' | sort -nu | paste -sd, -)"
-          test "$actual" = "$3"
-          test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$4"
-          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm || exit 1
-          CHECK
+          refresh_receipt="$(/usr/bin/sudo -n -H -u "$runner_user" -- /bin/bash "$GITHUB_WORKSPACE/harness/ci/retro3706/check-refreshed-kvm.sh" "$runner_uid" "$runner_gid" "$expected" "$device_before" </dev/null)"
+          test "$refresh_receipt" = original_nonroot_kvm_access_verified || blocked 'refresh verification did not finish'
           printf '%s\n' "provisioning=$provisioning" "runner_uid=$runner_uid" "runner_gid=$runner_gid" "original_groups=$before" "expected_groups=$expected" "device_identity_mode_unchanged=$device_before" | tee evidence/kvm-provisioning.txt
           printf '%s\n' "KVM_RUNNER_USER=$runner_user" "KVM_RUNNER_UID=$runner_uid" "KVM_RUNNER_GID=$runner_gid" "KVM_EXPECTED_GROUPS=$expected" "KVM_DEVICE_BEFORE=$device_before" >> "$GITHUB_ENV"
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
@@ -111,11 +104,12 @@ jobs:
         with:
           gradle-version: '9.3.1'
           cache-disabled: true
-      - name: Verify isolated SDK PATH and dependency planner regressions
+      - name: Verify isolated SDK PATH, dependencies and mandatory native result regressions
         run: |
           set -euo pipefail
           python3 -B harness/ci/retro3706/test_toolchain.py 2>&1 | tee evidence/toolchain-regression.txt
           python3 -B harness/ci/retro3706/test_runtime_deps.py 2>&1 | tee evidence/runtime-deps-regression.txt
+          python3 -B harness/ci/retro3706/test-picker-contract.py 2>&1 | tee evidence/native-contract-regression.txt
       - name: Install official emulator and exact system image, verify SDK tools
         env:
           IMAGE: ${{ matrix.image }}
@@ -215,42 +209,10 @@ jobs:
           set -euo pipefail
           # Same ordinary account with only the previously approved group
           # refresh. No elevation of the emulator, new grants or mode changes.
-          /usr/bin/sudo -n -H -u "$KVM_RUNNER_USER" -- /bin/bash -s -- "$KVM_RUNNER_UID" "$KVM_RUNNER_GID" "$KVM_EXPECTED_GROUPS" "$KVM_DEVICE_BEFORE" "$ANDROID_HOME" "$JAVA_HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$IMAGE" <<'PREFLIGHT_RUNNER'
-          set -euo pipefail
-          expected_uid="$1"; expected_gid="$2"; expected_groups="$3"; expected_device="$4"; shift 4
-          export ANDROID_HOME="$1" ANDROID_SDK_ROOT="$1" JAVA_HOME="$2" RUNNER_TEMP="$3"
-          workspace="$4"; shift 4
-          IMAGE="$1"
-          cd "$workspace"
-          export PATH=/usr/bin:/bin
-          export LC_ALL=C
-          blocked() { echo "BLOCKED: $*" | tee evidence/blocker.txt; exit 1; }
-          test "$(id -u)" = "$expected_uid" && test "$(id -ru)" = "$expected_uid" && test "$expected_uid" != 0 || blocked 'preflight shell is not original unprivileged UID'
-          test "$(id -g)" = "$expected_gid" && test "$(id -rg)" = "$expected_gid" || blocked 'preflight shell primary GID differs'
-          actual_groups="$(id -G | tr ' ' '\n' | sort -nu | paste -sd, -)"
-          test "$actual_groups" = "$expected_groups" || blocked 'preflight shell group set differs'
-          grep -Eq '^CapEff:[[:space:]]+0+$' "/proc/$$/status" || blocked 'preflight shell has effective capabilities'
-          test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$expected_device" || blocked 'KVM device identity or mode differs'
-          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm || blocked 'unprivileged KVM access not established'
-          source harness/ci/retro3706/android-toolchain.sh
-          android_sdk_init
-          android_sdk_runtime_tools
-          android_sdk_activate_path /usr/bin:/bin
-          android_sdk_receipt > evidence/prebuild-sdk-tools.txt
-          cmp evidence/sdk-tools.txt evidence/prebuild-sdk-tools.txt
-          test -x "$emulator_path" && test ! -u "$emulator_path" && test ! -g "$emulator_path" || blocked 'normal non-setuid emulator executable required'
-          "$emulator_path" -accel-check | tee evidence/prebuild-accel.txt
-          grep -Eq '^KVM \(version [0-9]+\) is installed and usable\.?[[:space:]]*$' evidence/prebuild-accel.txt || blocked 'official check did not confirm usable KVM'
-          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
-          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
-          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
-          printf 'no\n' | "$avdmanager_path" create avd -n retro3706 -k "$IMAGE" --device pixel
-          test -f "$ANDROID_AVD_HOME/retro3706.ini" && test -f "$ANDROID_AVD_HOME/retro3706.avd/config.ini"
-          "$emulator_path" -list-avds > evidence/prebuild-avds.txt
-          grep -Fxq 'retro3706' evidence/prebuild-avds.txt
-          test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$expected_device" || blocked 'KVM device changed during preflight'
-          printf '%s\n' "uid=$(id -u)" "gid=$(id -g)" "groups=$actual_groups" "device=$expected_device" > evidence/prebuild-context.txt
-          PREFLIGHT_RUNNER
+          /usr/bin/sudo -n -H -u "$KVM_RUNNER_USER" -- /bin/bash "$GITHUB_WORKSPACE/harness/ci/retro3706/prepare-avd-scoped.sh" "$KVM_RUNNER_UID" "$KVM_RUNNER_GID" "$KVM_EXPECTED_GROUPS" "$KVM_DEVICE_BEFORE" "$ANDROID_HOME" "$JAVA_HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$IMAGE" </dev/null
+          test "$(cat evidence/prebuild-completed.txt)" = prebuild_verified
+          test -s evidence/prebuild-context.txt && test -s evidence/prebuild-accel.txt
+          grep -Fxq retro3706 evidence/prebuild-avds.txt
       - name: Build historical app with identical test-only Dart entrypoint
         working-directory: source/app
         run: |
@@ -283,97 +245,48 @@ jobs:
           set -euo pipefail
           # No environment-wide sudo preserve; explicitly forward only the
           # toolchain, fixture and identity arguments to an unprivileged child.
-          /usr/bin/sudo -n -H -u "$KVM_RUNNER_USER" -- /bin/bash -s -- "$KVM_RUNNER_UID" "$KVM_RUNNER_GID" "$KVM_EXPECTED_GROUPS" "$KVM_DEVICE_BEFORE" "$ANDROID_HOME" "$JAVA_HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$IMAGE" "$API" "$VARIANT" "$SOURCE" <<'SCOPED_RUNNER'
+          /usr/bin/sudo -n -H -u "$KVM_RUNNER_USER" -- /bin/bash "$GITHUB_WORKSPACE/harness/ci/retro3706/run-picker-scoped.sh" "$KVM_RUNNER_UID" "$KVM_RUNNER_GID" "$KVM_EXPECTED_GROUPS" "$KVM_DEVICE_BEFORE" "$ANDROID_HOME" "$JAVA_HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$IMAGE" "$API" "$VARIANT" "$SOURCE" </dev/null
+      - name: Require actual completed picker evidence (independent parent gate)
+        env:
+          EXPECTED_VARIANT: ${{ matrix.variant }}
+          EXPECTED_SOURCE: ${{ matrix.ref }}
+          EXPECTED_API: ${{ matrix.api }}
+          EXPECTED_HARNESS: ${{ github.sha }}
+        run: |
           set -euo pipefail
-          expected_uid="$1"; expected_gid="$2"; expected_groups="$3"; expected_device="$4"; shift 4
-          export ANDROID_HOME="$1" ANDROID_SDK_ROOT="$1" JAVA_HOME="$2" RUNNER_TEMP="$3"
-          workspace="$4"; shift 4
-          IMAGE="$1"; API="$2"; VARIANT="$3"; SOURCE="$4"
-          cd "$workspace"
-          export PATH=/usr/bin:/bin
-          export LC_ALL=C
-          blocked() { echo "BLOCKED: $*" | tee evidence/blocker.txt; exit 1; }
-          test "$(id -u)" = "$expected_uid" && test "$(id -ru)" = "$expected_uid" && test "$expected_uid" != 0 || blocked 'emulator shell is not original unprivileged UID'
-          test "$(id -g)" = "$expected_gid" && test "$(id -rg)" = "$expected_gid" || blocked 'emulator shell primary GID differs'
-          actual_groups="$(id -G | tr ' ' '\n' | sort -nu | paste -sd, -)"
-          test "$actual_groups" = "$expected_groups" || blocked 'emulator shell group set differs'
-          test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$expected_device" || blocked 'KVM device identity or mode differs'
-          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm || blocked 'unprivileged KVM access not established'
-          source harness/ci/retro3706/android-toolchain.sh
-          android_sdk_init
-          android_sdk_runtime_tools
-          android_sdk_activate_path /usr/bin:/bin
-          android_sdk_receipt > evidence/scoped-sdk-tools.txt
-          cmp evidence/sdk-tools.txt evidence/scoped-sdk-tools.txt
-          emu="$emulator_path"
-          test -x "$emu" && test ! -u "$emu" && test ! -g "$emu" || blocked 'normal non-setuid emulator executable required'
-          "$emu" -accel-check | tee evidence/accel.txt
-          grep -Eq '^KVM \(version [0-9]+\) is installed and usable\.?[[:space:]]*$' evidence/accel.txt || blocked 'official check did not confirm usable KVM'
-          printf '%s\n' "uid=$(id -u)" "gid=$(id -g)" "groups=$actual_groups" "device=$expected_device" > evidence/emulator-context.txt
-          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
-          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
-          test -f "$ANDROID_AVD_HOME/retro3706.ini" && test -f "$ANDROID_AVD_HOME/retro3706.avd/config.ini"
-          "$emu" -avd retro3706 -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader >"$RUNNER_TEMP/emulator.log" 2>&1 &
-          pid=$!
-          trap '"$adb_path" -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true' EXIT
-          # Verify the actual process only after exec of the canonical stock
-          # SDK launcher or one of its expected x86_64 QEMU executable paths.
-          emulator_dir="$(readlink -f "$ANDROID_HOME/emulator")"
-          canonical_launcher="$(readlink -f "$emu")"
-          stock_qemu="$emulator_dir/qemu/linux-x86_64/qemu-system-x86_64"
-          stock_headless="$stock_qemu-headless"
-          check_official_exe() {
-            local actual="$1" candidate
-            test -n "$actual" || return 1
-            for candidate in "$canonical_launcher" "$stock_qemu" "$stock_headless"; do
-              if test -f "$candidate" && test "$actual" = "$(readlink -f "$candidate")"; then
-                case "$actual" in "$emulator_dir"/*) test ! -u "$actual" && test ! -g "$actual"; return $?;; esac
-              fi
-            done
-            return 1
-          }
-          verify_emulator_process() {
-            local actual process_groups
-            actual="$(readlink -f "/proc/$pid/exe" || true)"
-            check_official_exe "$actual" || blocked 'not the expected actual SDK emulator executable'
-            test -r "/proc/$pid/status" || blocked 'normal launched emulator process exited'
-            awk -v uid="$expected_uid" -v gid="$expected_gid" '
-              /^Uid:/ {for(i=2;i<=5;i++) if($i!=uid) exit 1; uid_ok=1}
-              /^Gid:/ {for(i=2;i<=5;i++) if($i!=gid) exit 1; gid_ok=1}
-              /^CapEff:/ {if($2 !~ /^0+$/) exit 1; cap_ok=1}
-              END {if(!uid_ok || !gid_ok || !cap_ok) exit 1}
-            ' "/proc/$pid/status" || blocked 'launched emulator process identity differs'
-            process_groups="$({ awk '/^Groups:/ {for(i=2;i<=NF;i++) print $i}' "/proc/$pid/status"; printf '%s\n' "$expected_gid"; } | sort -nu | paste -sd, -)"
-            test "$process_groups" = "$expected_groups" || blocked 'launched emulator process group set differs'
-            printf '%s\n' "check=$1" "launched_executable=${actual#"$emulator_dir"/}" "launched_process_verified_uid=$expected_uid" "launched_process_verified_gid=$expected_gid" "launched_process_groups=$process_groups" >> evidence/emulator-context.txt
-          }
-          emulator_exe=
-          for ((attempt=0; attempt<50; attempt++)); do
-            kill -0 "$pid" 2>/dev/null || blocked 'normal launched emulator process exited'
-            process_exe="$(readlink -f "/proc/$pid/exe" || true)"
-            if check_official_exe "$process_exe"; then emulator_exe="$process_exe"; break; fi
-            sleep 0.2
-          done
-          test -n "$emulator_exe" || blocked 'launched child did not exec the normal SDK emulator'
-          verify_emulator_process after_exec
-          timeout 180 "$adb_path" -s emulator-5554 wait-for-device
-          timeout 240 /bin/bash -c 'until [ "$("$1" -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done' _ "$adb_path"
-          test "$("$adb_path" -s emulator-5554 shell getprop ro.build.version.sdk | tr -d "\r")" = "$API"
-          verify_emulator_process after_boot
-          test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$expected_device" || blocked 'KVM device identity or mode changed after boot'
-          apk=source/app/build/app/outputs/flutter-apk/app-x64-debug.apk
-          badging="$("$aapt_path" dump badging "$apk")"
-          pkg="$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)"
-          activity="$(printf '%s\n' "$badging" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)"
-          test -n "$pkg" && test -n "$activity"
-          "$adb_path" -s emulator-5554 install "$apk"
-          # probe.py uses subprocess("adb"), verified above from this process PATH.
-          /usr/bin/python3 harness/ci/retro3706/probe.py --serial emulator-5554 --package "$pkg" --activity "$activity" --variant "$VARIANT" --api "$API" --source "$SOURCE" --report evidence/result.json
-          SCOPED_RUNNER
+          # No process return code alone is sufficient. This parent step must
+          # validate actual machine-readable native outcomes and complete boot.
+          /usr/bin/python3 -B harness/ci/retro3706/check-picker-result.py --evidence evidence --variant "$EXPECTED_VARIANT" --source "$EXPECTED_SOURCE" --api "$EXPECTED_API" --harness "$EXPECTED_HARNESS" --receipt evidence/verified-native-result.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: retro3706-${{ matrix.variant }}-api${{ matrix.api }}
           path: evidence/
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
+  compare:
+    needs: picker
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-android-picker-3706-v5'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/retro3706
+          path: harness
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: retro3706-*-api33
+          path: paired
+      - name: Require exact paired real native contract results and matching platform
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -B harness/ci/retro3706/check-picker-result.py --base paired/retro3706-base-api33 --fixed paired/retro3706-fixed-api33 --harness "$GITHUB_SHA" --receipt paired/paired-verdict.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success()
+        with:
+          name: retro3706-paired-verdict
+          path: paired/paired-verdict.json
+          retention-days: 7
+          if-no-files-found: error

@@ -22,7 +22,7 @@ class Blocked(RuntimeError):
     pass
 
 def run(*args, timeout=25):
-    return sp.run(args, check=True, text=True, stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout).stdout
+    return sp.run(args, check=True, text=True, stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout).stdout
 
 def poll(fn, secs=30):
     deadline = time.monotonic() + secs
@@ -59,7 +59,7 @@ def main():
     def adb(*cmd, timeout=25):
         return run("adb","-s",a.serial,*cmd, timeout=timeout)
     def shell(*cmd, timeout=25):
-        return adb("shell",*cmd,timeout=timeout)
+        return adb("shell","-n",*cmd,timeout=timeout)
     def log():
         return adb("logcat","-d","-v","brief","ActivityTaskManager:I","ActivityManager:I","flutter:I","*:S")
     def tree():
@@ -121,16 +121,19 @@ def main():
             if not started:
                 continue
             m = ACTION.search(line)
-            if "START " not in line or not m or not re.search(r"\bfrom uid "+str(uid)+r"\b",line):
+            origin = re.search(r"\bfrom uid (\d+)\b",line)
+            if "START " not in line or not m or not origin or int(origin.group(1))!=uid:
                 continue
             c = COMPONENT.search(line)
-            events.append((m.group(1),c.group(1) if c else None))
+            events.append((m.group(1),c.group(1) if c else None,int(origin.group(1))))
         if not events:
             return None
         first = events[0]
         if any(x[0]!=first[0] for x in events):
             raise Blocked("ambiguous app-originating picker intents")
-        return first
+        return {"action":first[0],"resolved_component":first[1],
+                "native_start_uid":first[2],"matching_start_count":len(events),
+                "start_marker":f"RETRO_PICKER|{case}|start"}
     def read_result(case):
         # Strict known test markers; no raw system log or user content retained.
         matches=[]
@@ -145,11 +148,14 @@ def main():
                 if m.group(1)=="error":
                     raise Blocked("public picker returned an error")
                 payload=m.group(1)
-                matches.append({"count":int(m.group(2)), "colors":payload.split("colors=")[1]})
+                matches.append({"count":int(m.group(2)), "colors":payload.split("colors=")[1],
+                                "result_marker":m.group(0).strip()})
         return matches[-1] if matches else None
     expected = GET if a.variant=="base" and a.api<36 else PICK
     report = dict(source=a.source,variant=a.variant,api=a.api,expected_app_action=expected,
-                  route=[],selection=[],scope="synthetic AOSP emulator; no OEM or permission changes")
+                  serial=a.serial,package=a.package,activity=a.activity,
+                  probe_contract="native-picker-v5",route=[],selection=[],
+                  scope="synthetic AOSP emulator; no OEM or permission changes")
     a.report.parent.mkdir(parents=True, exist_ok=True)
     try:
         if int(shell("getprop","ro.build.version.sdk").strip())!=a.api: raise Blocked("wrong API")
@@ -165,6 +171,7 @@ def main():
         match=re.search(r"^package:"+re.escape(a.package)+r"\s+uid:(\d+)$",uids,re.M)
         if not match: raise Blocked("test APK UID not verified")
         uid=int(match.group(1))
+        report["app_uid"]=uid
         def launch_and_open(case,label):
             shell("am","force-stop",a.package)
             shell("am","start","-W","-n",f"{a.package}/{a.activity}")
@@ -174,9 +181,9 @@ def main():
             click(node)
             native=poll(lambda:route(case,uid),25)
             actual=poll(picker_foreground,25)
-            if native[0]!=expected:
-                raise Blocked(f"unexpected app-originating action: {native[0]}")
-            return {"case":case,"action":native[0],"resolved_component":native[1],"visible_component":actual}
+            if native["action"]!=expected:
+                raise Blocked(f"unexpected app-originating action: {native['action']}")
+            return {"case":case,**native,"visible_component":actual}
         def cancel(case,label):
             observed=launch_and_open(case,label)
             shell("input","keyevent","KEYCODE_BACK")
