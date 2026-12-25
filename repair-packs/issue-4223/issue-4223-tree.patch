@@ -1,0 +1,405 @@
+From a2ea2ff79bc9b4256b3686a175dae58ba1abb4b4 Mon Sep 17 00:00:00 2001
+From: Codex <noreply@openai.com>
+Date: Fri, 25 Dec 2026 17:50:48 +0900
+Subject: [PATCH] perf(tavern): project only branch tree fields without loading
+ full inspections
+
+---
+ packages/dsh_tavern/lib/src/engine.dart       |  38 +--
+ .../dsh_tavern/lib/src/store/chat_store.dart  |  76 +++++-
+ .../test/inspection_tree_projection_test.dart | 227 ++++++++++++++++++
+ 3 files changed, 297 insertions(+), 44 deletions(-)
+ create mode 100644 packages/dsh_tavern/test/inspection_tree_projection_test.dart
+
+diff --git a/packages/dsh_tavern/lib/src/engine.dart b/packages/dsh_tavern/lib/src/engine.dart
+index 202afad032ddb0b82dd2aa84890d4c58ca1d139d..bc99ab97d6f922846295e4a116f7b20ae824b76c 100644
+--- a/packages/dsh_tavern/lib/src/engine.dart
++++ b/packages/dsh_tavern/lib/src/engine.dart
+@@ -1688,43 +1688,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
+       _operation(() => _store.recentToolTurns(chatId, limit: limit));
+ 
+   @override
+-  Future<List<TavernTreeNode>> tree(String chatId) => _operation(() {
+-    final chat = _store.chat(chatId);
+-    final nodes = _store.allNodes(chatId);
+-    final byId = {for (final node in nodes) node.message.nodeId: node};
+-    final currentPath = <String>{};
+-    var id = chat.currentLeafId;
+-    while (id != null) {
+-      final node = byId[id];
+-      if (node == null || !currentPath.add(id)) {
+-        throw StateError('The selected message path is disconnected or cyclic.');
+-      }
+-      id = node.message.parentId;
+-    }
+-    final result = <TavernTreeNode>[];
+-    for (final node in nodes) {
+-      final message = node.message;
+-      final own = node.extra['dshgo'];
+-      final name = own is Map<String, Object?> ? own['branchName'] : null;
+-      result.add(
+-        TavernTreeNode(
+-          nodeId: message.nodeId,
+-          parentId: message.parentId,
+-          role: message.role,
+-          speaker: message.speaker,
+-          preview: String.fromCharCodes(message.text.runes.take(64)),
+-          at: message.at,
+-          isCurrentPath: currentPath.contains(message.nodeId),
+-          siblingIndex: message.siblingIndex,
+-          siblingCount: message.siblingCount,
+-          hidden: message.hidden,
+-          branchName: name is String ? name : null,
+-          speakerCharacterId: message.speakerCharacterId,
+-        ),
+-      );
+-    }
+-    return result;
+-  });
++  Future<List<TavernTreeNode>> tree(String chatId) => _operation(() => _store.tree(chatId));
+ 
+   @override
+   Future<Map<String, Object?>> readVariables(String chatId) => _operation(() {
+diff --git a/packages/dsh_tavern/lib/src/store/chat_store.dart b/packages/dsh_tavern/lib/src/store/chat_store.dart
+index c439a22969432a256e8e3bef3da7e8789a90bdbf..de51743e76ca0a12d21929696279b55b774c490b 100644
+--- a/packages/dsh_tavern/lib/src/store/chat_store.dart
++++ b/packages/dsh_tavern/lib/src/store/chat_store.dart
+@@ -1394,9 +1394,11 @@ class ChatStore {
+ 
+   List<StoredNode> allNodes(String chatId) {
+     _chatRow(chatId);
+-    return [
+-      for (final row in _db.select(
+-        '''
++    return [for (final row in _allNodeRows(chatId, _nodeColumns)) _storedNode(row)];
++  }
++
++  ResultSet _allNodeRows(String chatId, String columns) => _db.select(
++    '''
+ WITH siblings AS (
+   SELECT seq,
+     row_number() OVER (PARTITION BY parent_id ORDER BY seq) - 1 AS sibling_index,
+@@ -1407,16 +1409,63 @@ WITH siblings AS (
+   FROM nodes
+   WHERE chat_id = ? AND deleted_by IS NULL
+ )
+-SELECT $_nodeColumns, s.sibling_index, s.sibling_count
++SELECT $columns, s.sibling_index, s.sibling_count
+ FROM siblings s JOIN nodes n ON n.seq = s.seq
+ ORDER BY n.seq
+ ''',
+-        [chatId],
+-      ))
+-        _storedNode(row),
++    [chatId],
++  );
++
++  /// The branch browser does not need whole historical request inspections,
++  /// imported documents, reasoning or usage. Keep those in [allNodes] for
++  /// operations that really consume them (such as lossless export).
++  List<TavernTreeNode> tree(String chatId) {
++    final leaf = chatCurrentLeafId(chatId);
++    final rows = _allNodeRows(chatId, _treeNodeColumns);
++    final byId = {for (final row in rows) row['id'] as String: row['parent_id'] as String?};
++    final currentPath = <String>{};
++    var id = leaf;
++    while (id != null) {
++      if (!byId.containsKey(id) || !currentPath.add(id)) {
++        throw StateError('The selected message path is disconnected or cyclic.');
++      }
++      id = byId[id];
++    }
++    return [
++      for (final row in rows)
++        TavernTreeNode(
++          nodeId: row['id'] as String,
++          parentId: row['parent_id'] as String?,
++          role: TavernRole.values.byName(row['role'] as String),
++          speaker: _unguardText(row['speaker'])!,
++          // Use Dart code points, not SQLite substr(): embedded NULs and
++          // supplementary Unicode characters are part of the preview.
++          preview: String.fromCharCodes(_unguardText(row['body'])!.runes.take(64)),
++          at: _date(row['at']),
++          isCurrentPath: currentPath.contains(row['id']),
++          siblingIndex: row['sibling_index'] as int,
++          siblingCount: row['sibling_count'] as int,
++          hidden: row['hidden'] == 1,
++          branchName: _treeBranchName(row),
++          speakerCharacterId: _unguardText(row['speaker_character_id']),
++        ),
+     ];
+   }
+ 
++  static String? _treeBranchName(Row row) {
++    // A JSON object written by Dart can exceed SQLite JSON1's nesting limit.
++    // Fall back to the original Dart reader for such records, never guess or
++    // silently discard their legitimate label.
++    final unprojected = row['unprojected_extra'];
++    if (unprojected == null) {
++      final label = row['branch_name'];
++      return label == null ? null : jsonDecode(label as String) as String;
++    }
++    final own = _map(unprojected)['dshgo'];
++    final name = own is Map<String, Object?> ? own['branchName'] : null;
++    return name is String ? name : null;
++  }
++
+   List<StoredNode> children(String chatId, String? parentId) {
+     _chatRow(chatId);
+     if (parentId != null) _nodeRow(chatId, parentId);
+@@ -2957,6 +3006,19 @@ ORDER BY n.seq
+     char(1) || n.stream_text AS stream_text, char(1) || n.stream_reasoning AS stream_reasoning,
+     n.deleted_by, n.reported_usage, char(1) || n.speaker_character_id AS speaker_character_id''';
+ 
++  // Do not transfer complete extra/original JSON across the SQLite boundary
++  // just to read one optional branch label. Project the JSON string literal
++  // rather than SQLite-decoded text: lone UTF-16 surrogates are valid in
++  // Dart strings but cannot be transported as raw UTF-8 by SQLite.
++  static const _treeNodeColumns = '''
++    n.id, n.parent_id, n.role, char(1) || n.speaker AS speaker,
++    char(1) || coalesce(n.stream_text, n.text) AS body, n.at, n.hidden,
++    char(1) || n.speaker_character_id AS speaker_character_id,
++    CASE WHEN json_valid(n.extra) THEN
++      CASE WHEN json_type(n.extra, '\$.dshgo.branchName') = 'text'
++        THEN n.extra -> '\$.dshgo.branchName' END END AS branch_name,
++    CASE WHEN NOT json_valid(n.extra) THEN n.extra END AS unprojected_extra''';
++
+   // Public path reads keep the complete message, without StoredNode documents.
+   static const _messageColumns = '''
+     n.id, n.parent_id, n.role,
+diff --git a/packages/dsh_tavern/test/inspection_tree_projection_test.dart b/packages/dsh_tavern/test/inspection_tree_projection_test.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..11d27906d90f95347dc6fdda715bffad656c9447
+--- /dev/null
++++ b/packages/dsh_tavern/test/inspection_tree_projection_test.dart
+@@ -0,0 +1,227 @@
++import 'dart:convert';
++
++import 'package:dsh_tavern/dsh_tavern.dart';
++import 'package:sqlite3/sqlite3.dart';
++import 'package:test/test.dart';
++
++List<Object?> _fields(TavernTreeNode n) => [
++  n.nodeId,
++  n.parentId,
++  n.role,
++  n.speaker,
++  n.preview,
++  n.at,
++  n.isCurrentPath,
++  n.siblingIndex,
++  n.siblingCount,
++  n.hidden,
++  n.branchName,
++  n.speakerCharacterId,
++];
++
++/// Independent reference with the old full-row reader. Only this test needs
++/// the historical documents to prove the narrow projection is equivalent.
++List<List<Object?>> _fullRowReference(ChatStore store, String chat) {
++  final nodes = store.allNodes(chat);
++  final byId = {for (final node in nodes) node.message.nodeId: node};
++  final currentPath = <String>{};
++  var id = store.chat(chat).currentLeafId;
++  while (id != null) {
++    final node = byId[id];
++    if (node == null || !currentPath.add(id)) throw StateError('disconnected path');
++    id = node.message.parentId;
++  }
++  String? label(StoredNode node) {
++    final own = node.extra['dshgo'];
++    final value = own is Map<String, Object?> ? own['branchName'] : null;
++    return value is String ? value : null;
++  }
++
++  return [
++    for (final n in nodes)
++      [
++        n.message.nodeId,
++        n.message.parentId,
++        n.message.role,
++        n.message.speaker,
++        String.fromCharCodes(n.message.text.runes.take(64)),
++        n.message.at,
++        currentPath.contains(n.message.nodeId),
++        n.message.siblingIndex,
++        n.message.siblingCount,
++        n.message.hidden,
++        label(n),
++        n.message.speakerCharacterId,
++      ],
++  ];
++}
++
++void main() {
++  late Database db;
++  late ChatStore store;
++  setUp(() {
++    db = sqlite3.openInMemory();
++    store = ChatStore.fromDatabase(db);
++  });
++  tearDown(() async => store.close());
++
++  test('tree projection matches every old field without changing retained evidence', () {
++    final chat = store.createChat(characterId: 'character');
++    final foreign = store.createChat(characterId: 'foreign');
++    final root = store
++        .append(
++          chat,
++          parentId: null,
++          role: TavernRole.user,
++          speaker: '\ufeffUser',
++          text: '\ufeff\u0001😀\u0000尾${List.filled(70, '海').join()}',
++        )
++        .nodeId;
++    final evidence = TavernTurnInspection(
++      chatId: chat,
++      nodeId: 'labeled',
++      contextNodeId: root,
++      generationType: 'normal',
++      startedAt: DateTime.utc(2026, 1, 1),
++      status: TavernInspectionStatus.completed,
++      reportedUsage: const TavernUsage(
++        promptTokens: 42,
++        cacheHitTokens: 30,
++        completionTokens: 9,
++        model: 'local-fixture',
++      ),
++      worldInfo: {'opaque': List.filled(128 * 1024, '字').join()},
++    ).toJson();
++    final labeled = store
++        .append(
++          chat,
++          id: 'labeled',
++          parentId: root,
++          role: TavernRole.character,
++          speaker: '🦉',
++          speakerCharacterId: 'character',
++          text: 'old reply',
++          hidden: true,
++          extra: {
++            'dshgo': {'branchName': '\ufeff\u0001😀\u0000名\r\n', 'inspection': evidence},
++            'foreign': {'unknown': 'keep'},
++          },
++          original: {'old': List.filled(1024, 'original').join()},
++        )
++        .nodeId;
++    final alternate = store
++        .append(
++          chat,
++          parentId: root,
++          role: TavernRole.character,
++          speaker: 'Other',
++          text: 'alternate',
++          extra: {
++            'dshgo': {'branchName': 3},
++          },
++        )
++        .nodeId;
++    store.append(
++      chat,
++      parentId: labeled,
++      role: TavernRole.user,
++      speaker: 'User',
++      text: 'inactive child',
++      makeCurrent: false,
++      extra: {
++        'dshgo': {'branchName': ''},
++      },
++    );
++    final removed = store
++        .append(
++          chat,
++          parentId: root,
++          role: TavernRole.character,
++          speaker: 'Removed',
++          text: 'removed',
++          makeCurrent: false,
++        )
++        .nodeId;
++    store.append(foreign, parentId: null, role: TavernRole.character, speaker: 'Foreign', text: 'not in this chat');
++    final token = store.softDeleteFrom(chat, removed);
++    final before = db
++        .select('SELECT id,extra,original,reported_usage FROM nodes ORDER BY seq')
++        .map((r) => r.values.toList())
++        .toList();
++    expect(store.tree(chat).map(_fields).toList(), _fullRowReference(store, chat));
++    expect(store.tree(chat).singleWhere((n) => n.nodeId == labeled).branchName, '\ufeff\u0001😀\u0000名\r\n');
++    expect(store.tree(chat).singleWhere((n) => n.nodeId == alternate).branchName, isNull);
++    expect(store.tree(chat).singleWhere((n) => n.nodeId == root).preview.runes.length, 64);
++    expect(store.tree(chat).singleWhere((n) => n.nodeId == root).preview, contains('\u0000尾'));
++    expect(store.tree(chat).any((n) => n.nodeId == removed), isFalse);
++    expect(
++      db
++          .select('SELECT id,extra,original,reported_usage FROM nodes ORDER BY seq')
++          .map((r) => r.values.toList())
++          .toList(),
++      before,
++    );
++    expect(store.rawNodeExtra(chat, labeled)['dshgo'], containsPair('inspection', evidence));
++    expect(store.undoDeleteFrom(chat, token), isTrue);
++    expect(store.tree(chat).map(_fields).toList(), _fullRowReference(store, chat));
++    store.beginStreamingWrites();
++    try {
++      store.writeStreamingBody(chat, labeled, text: '', reasoning: 'separate large reasoning');
++      expect(store.tree(chat).singleWhere((n) => n.nodeId == labeled).preview, '');
++      expect(store.tree(chat).map(_fields).toList(), _fullRowReference(store, chat));
++      expect(store.rawNodeExtra(chat, labeled)['dshgo'], containsPair('inspection', evidence));
++    } finally {
++      store.endStreamingWrites();
++    }
++  });
++
++  test('Dart-written extra beyond SQLite JSON nesting limit preserves branch name', () {
++    final chat = store.createChat(characterId: 'card');
++    Object? deep = 'synthetic';
++    for (var i = 0; i < 1001; i++) {
++      deep = [deep];
++    }
++    final node = store.append(
++      chat,
++      parentId: null,
++      role: TavernRole.character,
++      speaker: 'A',
++      text: 'old',
++      extra: {
++        'dshgo': {'branchName': 'deep label', 'unknown': deep},
++      },
++    );
++    final sql = db.select('SELECT extra,json_valid(extra) AS sqlite_valid FROM nodes WHERE id=?', [node.nodeId]).single;
++    expect(sql['sqlite_valid'], 0);
++    expect(store.tree(chat).single.branchName, 'deep label');
++    expect(store.tree(chat).map(_fields).toList(), _fullRowReference(store, chat));
++    expect(db.select('SELECT extra FROM nodes WHERE id=?', [node.nodeId]).single['extra'], sql['extra']);
++    expect(jsonEncode(store.rawNodeExtra(chat, node.nodeId)), sql['extra']);
++  });
++
++  test('JSON-escaped isolated UTF-16 code units survive projection', () {
++    final chat = store.createChat(characterId: 'card');
++    final label = '\ufeff${String.fromCharCode(0xd800)}middle${String.fromCharCode(0xdc00)}';
++    final node = store.append(
++      chat,
++      parentId: null,
++      role: TavernRole.character,
++      speaker: 'A',
++      text: 'root',
++      extra: {
++        'dshgo': {'branchName': label},
++      },
++    );
++    final expected = (store.rawNodeExtra(chat, node.nodeId)['dshgo']! as Map<String, Object?>)['branchName'] as String;
++    expect(store.tree(chat).single.branchName!.codeUnits, expected.codeUnits);
++    expect(store.tree(chat).map(_fields).toList(), _fullRowReference(store, chat));
++  });
++
++  test('missing chat or a cyclic selected ancestry remains an error', () {
++    final chat = store.createChat(characterId: 'card');
++    final node = store.append(chat, parentId: null, role: TavernRole.character, speaker: 'A', text: 'root');
++    expect(() => store.tree('missing'), throwsStateError);
++    db.execute('UPDATE nodes SET parent_id=? WHERE id=?', [node.nodeId, node.nodeId]);
++    expect(() => store.tree(chat), throwsStateError);
++  });
++}
+-- 
+2.56.1
+
