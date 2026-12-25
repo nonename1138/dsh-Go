@@ -1,0 +1,482 @@
+diff --git a/packages/dsh_client/lib/src/session_api.dart b/packages/dsh_client/lib/src/session_api.dart
+index 7a7f20365d20c572993076381bab52f002ca6623..751a349e8a80390aa5108906b15a91f87498239d 100644
+--- a/packages/dsh_client/lib/src/session_api.dart
++++ b/packages/dsh_client/lib/src/session_api.dart
+@@ -692,10 +692,11 @@ class DshClient {
+   // ---------------------------------------------------------------------------
+   // History and live events
+ 
+-  /// `session/page`: events strictly before [beforeSeq] (when given), or the
+-  /// tail page ending exactly at [throughSeq]. [throughSeq] is the newest seq
+-  /// you hold (the follow cursor); pass the oldest seq you hold as
+-  /// [beforeSeq] to load older history.
++  /// History via `session/page` (older Hosts/relays) or `session/events`.
++  /// Events strictly before [beforeSeq] (when given), or the tail page ending
++  /// exactly at [throughSeq]. [throughSeq] is the newest seq you hold (the
++  /// follow cursor); pass the oldest seq you hold as [beforeSeq] to load older
++  /// history.
+   Future<HistoryPage> history(
+     String sessionId, {
+     required int throughSeq,
+@@ -703,17 +704,31 @@ class DshClient {
+     int? maxMessages,
+     TurnWindow? turnWindow,
+   }) async {
+-    final value = asMapOrEmpty(
+-      await rpc.call('session/page', {
+-        'request': {
+-          'address': sessionAddressOf(sessionId),
+-          'throughSeq': throughSeq,
+-          'beforeSeq': ?beforeSeq,
+-          'maxMessages': ?maxMessages,
+-          if (turnWindow != null) 'turnWindow': turnWindow.toJson(),
+-        },
+-      }),
+-    );
++    const legacy = 'session/page';
++    const current = 'session/events';
++    final args = <String, Object?>{
++      'request': {
++        'address': sessionAddressOf(sessionId),
++        'throughSeq': throughSeq,
++        'beforeSeq': ?beforeSeq,
++        'maxMessages': ?maxMessages,
++        if (turnWindow != null) 'turnWindow': turnWindow.toJson(),
++      },
++    };
++    // Both endpoints implement the same read/cursor contract. Older relays
++    // allow only page, so preserve that path until its absence is established.
++    // A Host denial or transport failure does not authorize another request.
++    Future<Object?> read() async {
++      if (!supportsEndpoint(legacy) && supportsEndpoint(current)) return rpc.call(current, args);
++      try {
++        return await rpc.call(legacy, args);
++      } on DshException catch (error) {
++        if (!isRemoteEndpointAbsent(error, legacy) || !supportsEndpoint(current)) rethrow;
++        return rpc.call(current, args);
++      }
++    }
++
++    final value = asMapOrEmpty(await read());
+     return HistoryPage(
+       asListOrEmpty(
+         value['records'],
+diff --git a/packages/dsh_client/test/history_endpoint_compat_test.dart b/packages/dsh_client/test/history_endpoint_compat_test.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..8883c29135f429d61df42297587ad77b62f4600b
+--- /dev/null
++++ b/packages/dsh_client/test/history_endpoint_compat_test.dart
+@@ -0,0 +1,233 @@
++import 'package:dsh_client/dsh_client.dart';
++import 'package:test/test.dart';
++
++import 'support/fake_dsh.dart';
++
++const _page = 'session/page';
++const _events = 'session/events';
++const _missingPage = DshRemoteException(
++  'gateway/invocation-unavailable',
++  'no active Remote method exports this endpoint',
++  {'endpoint': _page},
++);
++
++Map<String, Object?> _reply(List<int> seqs, bool hasMore) => {
++  'records': [
++    for (final seq in seqs)
++      {
++        'type': 'event',
++        'event': {
++          'seq': seq,
++          'time': 1000 + seq,
++          'type': 'turn/start',
++          'data': {'turn': seq, 'label': 'event-$seq'},
++        },
++      },
++  ],
++  'cursor': 9,
++  'hasMore': hasMore,
++};
++
++class _Carrier extends DshCarrier {
++  _Carrier(this.read, {this.allowed = const {_page, _events}});
++
++  final RpcResult Function(String, Map<String, Object?>) read;
++  final Set<String> allowed;
++  final calls = <(String, Map<String, Object?>)>[];
++
++  @override
++  String get kind => 'test';
++
++  @override
++  DshTracer? get tracer => null;
++
++  @override
++  bool allowsEndpoint(String endpoint) => allowed.contains(endpoint);
++
++  @override
++  Future<RpcResult> call(String endpoint, Map<String, Object?> args, {Duration? timeout}) async {
++    calls.add((endpoint, args));
++    if (!allowsEndpoint(endpoint)) {
++      return RpcError(DshRemoteException('METHOD_NOT_ALLOWED', 'Carrier does not allow it', {'endpoint': endpoint}));
++    }
++    return read(endpoint, args);
++  }
++
++  @override
++  Future<DshMuxLink> openLink(MuxOptions options) => throw StateError('History must not start a follow.');
++
++  @override
++  Future<void> close() async {}
++}
++
++void main() {
++  test('old page host and old carrier require one unchanged, passive request', () async {
++    final carrier = _Carrier((_, _) => RpcOk(_reply([5, 6], true)), allowed: {_page});
++    final client = DshClient.withCarrier(carrier);
++    addTearDown(client.close);
++    final page = await client.history('s1', throughSeq: 9, beforeSeq: 7);
++    expect(page.events.map((e) => e.seq), [5, 6]);
++    expect(page.hasMore, isTrue);
++    expect(carrier.calls.single.$1, _page);
++    expect(carrier.calls.single.$2, {
++      'request': {
++        'address': {'kind': 'session', 'sessionId': 's1'},
++        'throughSeq': 9,
++        'beforeSeq': 7,
++      },
++    });
++  });
++
++  for (final address in ['session', 'subagent']) {
++    test('alpha host exact endpoint absence: preserves $address, cut, budgets and backward page order', () async {
++      final carrier = _Carrier((endpoint, args) {
++        if (endpoint == _page) return const RpcError(_missingPage);
++        final request = args['request']! as Map;
++        return RpcOk(request['beforeSeq'] == 7 ? _reply([5, 6], true) : _reply([0, 4], false));
++      });
++      final client = DshClient.withCarrier(carrier);
++      addTearDown(client.close);
++      final id = address == 'session' ? 's1' : 'child';
++      final expectedAddress = address == 'session'
++          ? {'kind': 'session', 'sessionId': id}
++          : const SubagentAddress(
++              parentSessionId: 'parent',
++              childSessionId: 'child',
++              mode: SubagentMode.continuable,
++            ).toJson();
++      if (address == 'subagent') {
++        client.routeSubagent(
++          const SubagentAddress(parentSessionId: 'parent', childSessionId: 'child', mode: SubagentMode.continuable),
++        );
++      }
++      final first = await client.history(
++        id,
++        throughSeq: 9,
++        beforeSeq: 7,
++        maxMessages: 3,
++        turnWindow: const TurnWindow(2, 1),
++      );
++      final second = await client.history(
++        id,
++        throughSeq: 9,
++        beforeSeq: first.events.first.seq,
++        maxMessages: 3,
++        turnWindow: const TurnWindow(2, 1),
++      );
++      expect(first.hasMore, isTrue);
++      expect(second.hasMore, isFalse);
++      final all = [...second.events, ...first.events];
++      expect(all.map((e) => e.seq), [0, 4, 5, 6]);
++      expect(all.map((e) => e.data['label']), ['event-0', 'event-4', 'event-5', 'event-6']);
++      expect(carrier.calls.map((c) => c.$1), [_page, _events, _page, _events]);
++      for (final (offset, before) in [(0, 7), (2, 5)]) {
++        final expected = {
++          'request': {
++            'address': expectedAddress,
++            'throughSeq': 9,
++            'beforeSeq': before,
++            'maxMessages': 3,
++            'turnWindow': {'minMessages': 2, 'minTurns': 1},
++          },
++        };
++        expect(carrier.calls[offset].$2, expected);
++        expect(carrier.calls[offset + 1].$2, expected);
++        expect(identical(carrier.calls[offset].$2, carrier.calls[offset + 1].$2), isTrue);
++      }
++    });
++  }
++
++  test('carrier that exposes only events does not call the refused page route', () async {
++    final carrier = _Carrier((_, _) => RpcOk(_reply([0], false)), allowed: {_events});
++    final client = DshClient.withCarrier(carrier);
++    addTearDown(client.close);
++    final result = await client.history('s', throughSeq: 0);
++    expect(result.events.single.seq, 0);
++    expect(carrier.calls.single.$1, _events);
++    expect(carrier.calls.single.$2, {
++      'request': {
++        'address': {'kind': 'session', 'sessionId': 's'},
++        'throughSeq': 0,
++      },
++    });
++  });
++
++  test('empty history and before zero remain an empty page, not a second lookup', () async {
++    final carrier = _Carrier((_, _) => RpcOk(_reply([], false)));
++    final client = DshClient.withCarrier(carrier);
++    addTearDown(client.close);
++    final result = await client.history('empty', throughSeq: -1, beforeSeq: 0);
++    expect(result.events, isEmpty);
++    expect(result.hasMore, isFalse);
++    expect(carrier.calls.single.$1, _page);
++    expect(carrier.calls.single.$2, {
++      'request': {
++        'address': {'kind': 'session', 'sessionId': 'empty'},
++        'throughSeq': -1,
++        'beforeSeq': 0,
++      },
++    });
++  });
++
++  test('HTTP endpoint 404 can recover with the identical request to events', () async {
++    final host = await FakeDsh.start();
++    addTearDown(host.close);
++    host.handlers[_events] = (_) => {
++      'ok': true,
++      'value': _reply([8], false),
++    };
++    final client = await DshClient.connect(baseUri: host.baseUri, token: FakeDsh.token, startMux: false);
++    addTearDown(client.close);
++    final result = await client.history('s', throughSeq: 9, beforeSeq: 9);
++    expect(result.events.single.seq, 8);
++    final requests = host.rpcCalls.where((r) => r['method'] == _page || r['method'] == _events).toList();
++    expect(requests.map((r) => r['method']), [_page, _events]);
++    expect(requests.first['payload'], requests.last['payload']);
++  });
++
++  for (final error in <DshException>[
++    const DshRemoteException('gateway/invocation-unavailable', 'not page', {'endpoint': 'session/follow'}),
++    const DshRemoteException('gateway/invocation-unavailable', 'ambiguous'),
++    const DshRemoteException('remote-access/denied', 'not authorized', {'endpoint': _page}),
++    const DshRemoteException('METHOD_NOT_ALLOWED', 'not authorized', {'endpoint': _page, 'remote': true}),
++    const DshRemoteException('gateway/arguments-invalid', 'invalid', {'endpoint': _page}),
++    const DshRemoteException('gateway/bad-request', 'through cursor beyond observed tail', {'endpoint': _page}),
++    const DshRemoteException('session/not-found', 'no permission or missing'),
++    const DshRemoteException('RPC_TIMEOUT', 'timeout', {'endpoint': _page}),
++    const DshHttpException(401, 'authentication'),
++    const DshHttpException(403, 'fence'),
++    const DshHttpException(500, 'host failure'),
++    const DshTransportException('offline'),
++    const DshProtocolException('bad envelope'),
++    const DshClosedException(),
++  ]) {
++    test('does not fallback after ${error.runtimeType}: ${error.message}', () async {
++      final carrier = _Carrier((endpoint, _) {
++        if (endpoint == _events) throw StateError('Unexpected second request');
++        if (error is DshRemoteException) return RpcError(error);
++        throw error;
++      });
++      final client = DshClient.withCarrier(carrier);
++      addTearDown(client.close);
++      await expectLater(client.history('s', throughSeq: 9), throwsA(same(error)));
++      expect(carrier.calls.map((c) => c.$1), [_page]);
++    });
++  }
++
++  test('does not fall back when events are denied by the carrier', () async {
++    final carrier = _Carrier((_, _) => const RpcError(_missingPage), allowed: {_page});
++    final client = DshClient.withCarrier(carrier);
++    addTearDown(client.close);
++    await expectLater(client.history('s', throughSeq: 9), throwsA(same(_missingPage)));
++    expect(carrier.calls.map((c) => c.$1), [_page]);
++  });
++
++  test('failed alternate is terminal and preserves its own error', () async {
++    const denied = DshRemoteException('remote-access/denied', 'role not migrated yet', {'endpoint': _events});
++    final carrier = _Carrier((endpoint, _) => RpcError(endpoint == _page ? _missingPage : denied));
++    final client = DshClient.withCarrier(carrier);
++    addTearDown(client.close);
++    await expectLater(client.history('s', throughSeq: 9), throwsA(same(denied)));
++    expect(carrier.calls.map((c) => c.$1), [_page, _events]);
++  });
++}
+diff --git a/packages/dsh_remote/lib/src/carrier/remote_endpoints.dart b/packages/dsh_remote/lib/src/carrier/remote_endpoints.dart
+index f4eba8acb44670a14842e99b0ca70751ae2079d6..2bf784b101df11b9238dbdbbcc4112ef644ac475 100644
+--- a/packages/dsh_remote/lib/src/carrier/remote_endpoints.dart
++++ b/packages/dsh_remote/lib/src/carrier/remote_endpoints.dart
+@@ -26,6 +26,7 @@ const _replayableReads = <String>{
+   'session/attachment',
+   'session/list',
+   'session/page',
++  'session/events',
+   'session/projections',
+   'session/search',
+   'session/modelCatalog',
+diff --git a/packages/dsh_remote/test/history_endpoint_compat_test.dart b/packages/dsh_remote/test/history_endpoint_compat_test.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..2999087c6ef5167bb0b5d299f8fd1e1ed4670ead
+--- /dev/null
++++ b/packages/dsh_remote/test/history_endpoint_compat_test.dart
+@@ -0,0 +1,162 @@
++import 'dart:async';
++
++import 'package:dsh_client/dsh_client.dart';
++import 'package:dsh_remote/src/carrier/tunnel_carrier.dart';
++import 'package:dsh_remote/src/channel/rpc_client.dart';
++import 'package:dsh_remote/src/channel/secure_channel.dart';
++import 'package:test/test.dart';
++
++const _page = 'session/page';
++const _events = 'session/events';
++
++class _Rpc implements RemoteRpcClient {
++  _Rpc(this.reply);
++
++  final Object? Function(String endpoint) reply;
++  final calls = <Map<String, Object?>>[];
++  final _done = Completer<SecureChannelClosed>();
++  final _events = StreamController<RemoteEvent>.broadcast();
++
++  @override
++  Future<SecureChannelClosed> get done => _done.future;
++  @override
++  Stream<RemoteEvent> get events => _events.stream;
++  @override
++  bool get isClosed => _done.isCompleted;
++
++  @override
++  Future<Object?> call(
++    String method,
++    Object? params, {
++    Duration? timeout,
++  }) async {
++    expect(method, 'harness.remote.call');
++    final request = params! as Map<String, Object?>;
++    calls.add(request);
++    return reply(request['endpoint']! as String);
++  }
++
++  @override
++  Future<void> close() async {
++    if (isClosed) return;
++    _done.complete(
++      const SecureChannelClosed(
++        'CLIENT_CLOSED',
++        'test finished',
++        retryable: false,
++      ),
++    );
++    await _events.close();
++  }
++
++  @override
++  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
++}
++
++const _ok = {
++  'ok': true,
++  'value': {
++    'records': [
++      {
++        'type': 'event',
++        'event': {
++          'seq': 4,
++          'time': 1000,
++          'type': 'turn/start',
++          'data': {'turn': 2},
++        },
++      },
++    ],
++    'cursor': 7,
++    'hasMore': true,
++  },
++};
++
++const _missing = {
++  'ok': false,
++  'error': {
++    'code': 'gateway/invocation-unavailable',
++    'message': 'no active Remote method exports this endpoint',
++    'details': {'endpoint': _page},
++  },
++};
++
++DshClient _client(_Rpc rpc, String? version) {
++  final carrier = RemoteTunnelCarrier(
++    hostId: 'host',
++    open: (_) async =>
++        RemoteHostSession(rpc: rpc, capabilities: [], harnessVersion: version),
++  );
++  final client = DshClient.withCarrier(carrier);
++  addTearDown(client.close);
++  return client;
++}
++
++void main() {
++  test('old remote plugin keeps exactly one page request', () async {
++    final host = _Rpc((endpoint) {
++      if (endpoint != _page) throw StateError('Old plugin only knows page');
++      return _ok;
++    });
++    final client = _client(host, '0.3.0-rc.2');
++    final result = await client.history('s', throughSeq: 7, beforeSeq: 5);
++    expect(result.events.single.seq, 4);
++    expect(host.calls.single['endpoint'], _page);
++  });
++
++  for (final directError in [false, true]) {
++    test(
++      'alpha remote gateway supports events after exact page absence (direct error=$directError)',
++      () async {
++        final host = _Rpc((endpoint) {
++          if (endpoint == _events) return _ok;
++          if (directError) {
++            throw const RemoteRpcException(
++              'gateway/invocation-unavailable',
++              'no active Remote method exports this endpoint',
++              details: {'endpoint': _page},
++            );
++          }
++          return _missing;
++        });
++        final client = _client(host, '0.4.0-alpha.1');
++        expect(client.supportsEndpoint(_events), isTrue);
++        final result = await client.history('s', throughSeq: 7, beforeSeq: 5);
++        expect(result.events.single.seq, 4);
++        expect(result.hasMore, isTrue);
++        expect(host.calls.map((c) => c['endpoint']), [_page, _events]);
++        expect(host.calls.first['payload'], host.calls.last['payload']);
++        expect(host.calls.last['payload'], {
++          'args': {
++            'request': {
++              'address': {'kind': 'session', 'sessionId': 's'},
++              'throughSeq': 7,
++              'beforeSeq': 5,
++            },
++          },
++        });
++      },
++    );
++  }
++
++  test('remote policy refusal is not an endpoint-absence retry', () async {
++    final host = _Rpc(
++      (_) => throw const RemoteRpcException(
++        'METHOD_NOT_ALLOWED',
++        'remote policy refused',
++      ),
++    );
++    final client = _client(host, '0.4.0-alpha.1');
++    await expectLater(
++      client.history('s', throughSeq: 7),
++      throwsA(
++        isA<DshRemoteException>().having(
++          (e) => e.code,
++          'code',
++          'METHOD_NOT_ALLOWED',
++        ),
++      ),
++    );
++    expect(host.calls.single['endpoint'], _page);
++  });
++}
