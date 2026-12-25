@@ -1,7 +1,7 @@
-name: Isolated Android picker #3706 (SDK path v3)
+name: Isolated Android picker #3706 (SDK host dependencies v4)
 on:
   push:
-    branches: [test/platform-android-picker-3706-v3]
+    branches: [test/platform-android-picker-3706-v4]
     paths: ['.github/workflows/retro-android-picker-3706.yml', 'ci/retro3706/**']
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   picker:
-    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-android-picker-3706-v3'
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-android-picker-3706-v4'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -111,10 +111,11 @@ jobs:
         with:
           gradle-version: '9.3.1'
           cache-disabled: true
-      - name: Verify the SDK PATH regression with isolated synthetic tools
+      - name: Verify isolated SDK PATH and dependency planner regressions
         run: |
           set -euo pipefail
-          python3 harness/ci/retro3706/test_toolchain.py 2>&1 | tee evidence/toolchain-regression.txt
+          python3 -B harness/ci/retro3706/test_toolchain.py 2>&1 | tee evidence/toolchain-regression.txt
+          python3 -B harness/ci/retro3706/test_runtime_deps.py 2>&1 | tee evidence/runtime-deps-regression.txt
       - name: Install official emulator and exact system image, verify SDK tools
         env:
           IMAGE: ${{ matrix.image }}
@@ -133,7 +134,6 @@ jobs:
           android_sdk_activate_path "$PATH"
           android_sdk_receipt > evidence/sdk-tools.txt
           "$adb_path" version > evidence/adb.txt
-          "$emulator_path" -version > evidence/emulator-version.txt 2>&1
           "$aapt_path" version > evidence/aapt.txt
           "$avdmanager_path" list device > evidence/avd-devices.txt
           grep -Eq '^[[:space:]]*id:.*"pixel"[[:space:]]*$' evidence/avd-devices.txt
@@ -141,6 +141,116 @@ jobs:
           "$FLUTTER_ROOT/bin/flutter" --version > evidence/flutter.txt
           "$JAVA_HOME/bin/java" -version 2> evidence/java.txt
           gradle --version > evidence/gradle.txt
+      - name: Verify complete emulator ELF dependencies and install only measured Ubuntu host libraries
+        run: |
+          set -euo pipefail
+          source harness/ci/retro3706/android-toolchain.sh
+          android_sdk_init
+          android_sdk_runtime_tools
+          android_sdk_activate_path "$PATH"
+          android_sdk_receipt > evidence/dependency-sdk-tools.txt
+          cmp evidence/sdk-tools.txt evidence/dependency-sdk-tools.txt
+          blocked() { echo "BLOCKED: $*" | tee evidence/blocker.txt; exit 1; }
+          # Exact official 37.3.10 x86_64 startup/graphics ELF SHA manifest from
+          # Google's stable SDK archive. The Python code only traces the dynamic
+          # loader, with a local diagnostic search path; it never starts Android.
+          /usr/bin/python3 -B harness/ci/retro3706/emulator_runtime_deps.py --sdk-root "$ANDROID_HOME" --report evidence/host-deps-before.json --plan evidence/host-package-plan.txt
+          mapfile -t packages < evidence/host-package-plan.txt
+          if (( ${#packages[@]} )); then
+            # Only ordinary libraries measured absent on this disposable Ubuntu
+            # 24.04 standard runner. Existing host configuration not rewritten.
+            . /etc/os-release
+            test "$ID" = ubuntu && test "$VERSION_ID" = 24.04 && test "$(/usr/bin/dpkg --print-architecture)" = amd64 || blocked 'expected Ubuntu Noble amd64 runner'
+            test "$(id -un)" = runner && test "$(id -u)" != 0 || blocked 'not the normal hosted runner account'
+            test -r /usr/share/keyrings/ubuntu-archive-keyring.gpg || blocked 'official Ubuntu archive keyring missing'
+            sources="$(mktemp "$RUNNER_TEMP/retro3706-ubuntu-XXXXXX.list")"
+            cat >"$sources" <<'UBUNTU'
+          deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main universe
+          deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble-updates main universe
+          deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu noble-security main universe
+          UBUNTU
+            # Use only the temporary signed official Ubuntu sources. No vendor
+            # repositories, daemon or display-server installation; no upgrades
+            # command, insecure flags, global apt-source edits or permission edits.
+            [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]] || blocked 'invalid disposable runner identity'
+            apt_lists="/tmp/retro3706-ubuntu-lists-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            # Fresh, dedicated lists directory; normal traversal for apt's
+            # unprivileged download sandbox. Never chmod any existing path.
+            mkdir -m 0755 "$apt_lists"
+            apt_options=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$apt_lists" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= -o APT::Get::List-Cleanup=false -o APT::Update::Error-Mode=any -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+            requested=()
+            for pkg in "${packages[@]}"; do
+              [[ "$pkg" =~ ^[a-z0-9][a-z0-9+.-]+$ ]] || blocked 'invalid package plan entry'
+              status="$(/usr/bin/dpkg-query -W -f='${db:Status-Status}' "$pkg:amd64" 2>/dev/null || true)"
+              test "$status" != installed || blocked "package already installed but loader dependency missing: $pkg"
+              requested+=("$pkg:amd64")
+            done
+            /usr/bin/sudo -n -- /usr/bin/apt-get "${apt_options[@]}" update
+            pinned=()
+            for pkg in "${requested[@]}"; do
+              policy="$(LC_ALL=C /usr/bin/apt-cache "${apt_options[@]}" policy "$pkg")"
+              printf '%s\n' "$policy" >> evidence/host-package-policy.txt
+              candidate="$(printf '%s\n' "$policy" | /usr/bin/python3 -B harness/ci/retro3706/emulator_runtime_deps.py --check-policy)"
+              pinned+=("$pkg=$candidate")
+            done
+            printf '%s\n' "${pinned[@]}" > evidence/host-package-pinned.txt
+            /usr/bin/apt-get "${apt_options[@]}" --simulate --no-install-recommends --no-remove install "${pinned[@]}" | tee evidence/host-package-simulation.txt
+            /usr/bin/sudo -n -- /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get "${apt_options[@]}" --yes --no-install-recommends --no-remove install "${pinned[@]}"
+            /usr/bin/dpkg-query -W -f='${Package}:${Architecture} ${Version}\n' "${requested[@]}" > evidence/host-packages-installed.txt
+            for spec in "${pinned[@]}"; do
+              test "$(/usr/bin/dpkg-query -W -f='${Version}' "${spec%%=*}")" = "${spec#*=}" || blocked "installed package version differs: ${spec%%=*}"
+            done
+            rm -- "$sources"
+          else
+            printf '%s\n' 'No missing packages; no apt transaction.' > evidence/host-packages-installed.txt
+          fi
+          # All relevant loader roots must resolve after this single transaction.
+          # Never guess another library or bypass the actual executable.
+          /usr/bin/python3 -B harness/ci/retro3706/emulator_runtime_deps.py --sdk-root "$ANDROID_HOME" --report evidence/host-deps-after.json --plan evidence/host-package-after.txt --require-complete
+          "$emulator_path" -version > evidence/emulator-version.txt 2>&1
+      - name: Prepare exact disposable AVD and verify real KVM acceleration before build
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          # Same ordinary account with only the previously approved group
+          # refresh. No elevation of the emulator, new grants or mode changes.
+          /usr/bin/sudo -n -H -u "$KVM_RUNNER_USER" -- /bin/bash -s -- "$KVM_RUNNER_UID" "$KVM_RUNNER_GID" "$KVM_EXPECTED_GROUPS" "$KVM_DEVICE_BEFORE" "$ANDROID_HOME" "$JAVA_HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$IMAGE" <<'PREFLIGHT_RUNNER'
+          set -euo pipefail
+          expected_uid="$1"; expected_gid="$2"; expected_groups="$3"; expected_device="$4"; shift 4
+          export ANDROID_HOME="$1" ANDROID_SDK_ROOT="$1" JAVA_HOME="$2" RUNNER_TEMP="$3"
+          workspace="$4"; shift 4
+          IMAGE="$1"
+          cd "$workspace"
+          export PATH=/usr/bin:/bin
+          export LC_ALL=C
+          blocked() { echo "BLOCKED: $*" | tee evidence/blocker.txt; exit 1; }
+          test "$(id -u)" = "$expected_uid" && test "$(id -ru)" = "$expected_uid" && test "$expected_uid" != 0 || blocked 'preflight shell is not original unprivileged UID'
+          test "$(id -g)" = "$expected_gid" && test "$(id -rg)" = "$expected_gid" || blocked 'preflight shell primary GID differs'
+          actual_groups="$(id -G | tr ' ' '\n' | sort -nu | paste -sd, -)"
+          test "$actual_groups" = "$expected_groups" || blocked 'preflight shell group set differs'
+          grep -Eq '^CapEff:[[:space:]]+0+$' "/proc/$$/status" || blocked 'preflight shell has effective capabilities'
+          test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$expected_device" || blocked 'KVM device identity or mode differs'
+          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm || blocked 'unprivileged KVM access not established'
+          source harness/ci/retro3706/android-toolchain.sh
+          android_sdk_init
+          android_sdk_runtime_tools
+          android_sdk_activate_path /usr/bin:/bin
+          android_sdk_receipt > evidence/prebuild-sdk-tools.txt
+          cmp evidence/sdk-tools.txt evidence/prebuild-sdk-tools.txt
+          test -x "$emulator_path" && test ! -u "$emulator_path" && test ! -g "$emulator_path" || blocked 'normal non-setuid emulator executable required'
+          "$emulator_path" -accel-check | tee evidence/prebuild-accel.txt
+          grep -Eq '^KVM \(version [0-9]+\) is installed and usable\.?[[:space:]]*$' evidence/prebuild-accel.txt || blocked 'official check did not confirm usable KVM'
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$avdmanager_path" create avd -n retro3706 -k "$IMAGE" --device pixel
+          test -f "$ANDROID_AVD_HOME/retro3706.ini" && test -f "$ANDROID_AVD_HOME/retro3706.avd/config.ini"
+          "$emulator_path" -list-avds > evidence/prebuild-avds.txt
+          grep -Fxq 'retro3706' evidence/prebuild-avds.txt
+          test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$expected_device" || blocked 'KVM device changed during preflight'
+          printf '%s\n' "uid=$(id -u)" "gid=$(id -g)" "groups=$actual_groups" "device=$expected_device" > evidence/prebuild-context.txt
+          PREFLIGHT_RUNNER
       - name: Build historical app with identical test-only Dart entrypoint
         working-directory: source/app
         run: |
@@ -202,8 +312,7 @@ jobs:
           printf '%s\n' "uid=$(id -u)" "gid=$(id -g)" "groups=$actual_groups" "device=$expected_device" > evidence/emulator-context.txt
           export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
-          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
-          printf 'no\n' | "$avdmanager_path" create avd -n retro3706 -k "$IMAGE" --device pixel
+          test -f "$ANDROID_AVD_HOME/retro3706.ini" && test -f "$ANDROID_AVD_HOME/retro3706.avd/config.ini"
           "$emu" -avd retro3706 -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader >"$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
           trap '"$adb_path" -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true' EXIT
