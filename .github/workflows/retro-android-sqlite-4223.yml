@@ -1,0 +1,298 @@
+name: Issue 4223 actual Android SQLite paired branch-tree check (same emulator)
+on:
+  push:
+    branches: [test/platform-4223-android-sqlite-v1]
+    paths: ['.github/workflows/retro-android-sqlite-4223.yml', 'ci/retro3706/**', 'ci/retro4223/**']
+permissions:
+  contents: read
+concurrency:
+  group: retro4223-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  paired:
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-4223-android-sqlite-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      IMAGE: 'system-images;android-33;default;x86_64'
+      API: '33'
+      DSH_SIDE_BUILD: '0'
+      DSH_RUN_BUILD: '0'
+      DSH_MAVEN_MIRRORS: '0'
+      GRADLE_OPTS: '-Xmx2560m -XX:MaxMetaspaceSize=768m -Dorg.gradle.daemon=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.workers.max=2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: harness
+          sparse-checkout: |
+            ci/retro3706
+            ci/retro4223
+            .github/workflows
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: nonename1138/dsh-Go
+          ref: 9a2c6fe1f1323c2e1cf013cd44e453a0ef8190f2
+          persist-credentials: false
+          path: source-base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: nonename1138/dsh-Go
+          ref: b6d1f1f4619365aa516d79fd5da1c72187f95c43
+          persist-credentials: false
+          path: source-fixed
+      - name: Confirm both exact historical subjects and one standard runner
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git -C source-base rev-parse HEAD)" = 9a2c6fe1f1323c2e1cf013cd44e453a0ef8190f2
+          test "$(git -C source-base rev-parse 'HEAD^{tree}')" = fb26a2c8db9cd1fffea0dbaae6af1f484a1f27a9
+          test "$(git -C source-fixed rev-parse HEAD)" = b6d1f1f4619365aa516d79fd5da1c72187f95c43
+          test "$(git -C source-fixed rev-parse 'HEAD^{tree}')" = 2b532f8b8d9b00ad3ea9042235ce38ad067db89e
+          cmp source-base/app/pubspec.lock source-fixed/app/pubspec.lock
+          git -C harness rev-parse HEAD > evidence/harness.txt
+          sha256sum harness/.github/workflows/retro-android-sqlite-4223.yml harness/ci/retro3706/* harness/ci/retro4223/* > evidence/harness-sha256.txt
+          printf '%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}" > evidence/runner-image.txt
+          uname -sm | tee evidence/host.txt
+          df -h . | tee -a evidence/host.txt
+          grep -m1 '^model name' /proc/cpuinfo >> evidence/host.txt
+          test "$(uname -m)" = x86_64
+      - name: Provision only the existing KVM group if needed
+        run: |
+          set -euo pipefail
+          blocked() { echo "BLOCKED: $*" | tee evidence/blocker.txt; exit 1; }
+          normalize_groups() { tr ' ' '\n' | awk 'NF {if ($0 !~ /^[0-9]+$/) exit 1; print}' | sort -nu | paste -sd, -; }
+          test -c /dev/kvm && test ! -L /dev/kvm || blocked 'expected real KVM character device absent'
+          test "$(stat -c %u /dev/kvm)" = 0 && test "$(stat -c %G /dev/kvm)" = kvm && test "$(stat -c %a /dev/kvm)" = 660 || blocked 'expected root:kvm mode 0660 device'
+          awk -F: '$1 ~ /^flags[[:space:]]*$/ {n=split($2,a,/[[:space:]]+/); for(i=1;i<=n;i++) if(a[i]=="vmx" || a[i]=="svm") ok=1} END {exit !ok}' /proc/cpuinfo || blocked 'CPU virtualization extensions not exposed'
+          device_before="$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)"
+          kvm_gid="$(getent group kvm | cut -d: -f3)"
+          [[ "$kvm_gid" =~ ^[0-9]+$ ]] && test "$kvm_gid" = "$(stat -c %g /dev/kvm)" || blocked 'dedicated group GID mismatch'
+          runner_user="$(id -un)"
+          runner_uid="$(id -u)"
+          runner_gid="$(id -g)"
+          test "$runner_user" = runner && test "$runner_uid" != 0 && test "$(id -ru)" = "$runner_uid" && test "$(id -rg)" = "$runner_gid" || blocked 'not the ordinary nonroot hosted runner account'
+          IFS=: read -r account _ account_uid account_gid _ _ _ < <(getent passwd "$runner_user")
+          test "$account" = "$runner_user" && test "$account_uid" = "$runner_uid" && test "$account_gid" = "$runner_gid" || blocked 'account UID/GID mismatch'
+          before="$(id -G | normalize_groups)"
+          database_before="$(id -G "$runner_user" | normalize_groups)"
+          test "$before" = "$database_before" || blocked 'unrelated stale or unexpected runner groups'
+          expected="$before"
+          provisioning=already_accessible
+          if ! { test -r /dev/kvm && test -w /dev/kvm; }; then
+            case ",$before," in *,"$kvm_gid",*) blocked 'already in kvm group but device denied';; esac
+            expected="$(printf '%s\n%s\n' "$(tr ',' '\n' <<<"$before")" "$kvm_gid" | sort -nu | paste -sd, -)"
+            # Standard passwordless hosted-runner admin capability; only this
+            # account, only existing dedicated kvm group, append-only.
+            /usr/bin/sudo -n -- /usr/sbin/usermod --append --groups kvm "$runner_user"
+            provisioning=added_only_kvm
+          fi
+          test "$(id -G "$runner_user" | normalize_groups)" = "$expected" || blocked 'group database contains unexpected change'
+          test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$device_before" || blocked 'device identity, owner, group or mode changed'
+          # sudo runs this subshell AS the same ordinary runner account,
+          # reinitializing its supplemental groups; never start an emulator as root.
+          refresh_receipt="$(/usr/bin/sudo -n -H -u "$runner_user" -- /bin/bash "$GITHUB_WORKSPACE/harness/ci/retro3706/check-refreshed-kvm.sh" "$runner_uid" "$runner_gid" "$expected" "$device_before" </dev/null)"
+          test "$refresh_receipt" = original_nonroot_kvm_access_verified || blocked 'refresh verification did not finish'
+          printf '%s\n' "provisioning=$provisioning" "runner_uid=$runner_uid" "runner_gid=$runner_gid" "original_groups=$before" "expected_groups=$expected" "device_identity_mode_unchanged=$device_before" | tee evidence/kvm-provisioning.txt
+          printf '%s\n' "KVM_RUNNER_USER=$runner_user" "KVM_RUNNER_UID=$runner_uid" "KVM_RUNNER_GID=$runner_gid" "KVM_EXPECTED_GROUPS=$expected" "KVM_DEVICE_BEFORE=$device_before" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.47.7'
+          cache: false
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - name: Verify isolated SDK PATH, dependencies and Android SQLite proof contract
+        run: |
+          set -euo pipefail
+          python3 -B harness/ci/retro3706/test_toolchain.py 2>&1 | tee evidence/toolchain-regression.txt
+          python3 -B harness/ci/retro3706/test_runtime_deps.py 2>&1 | tee evidence/runtime-deps-regression.txt
+          python3 -B harness/ci/retro4223/test-contract.py 2>&1 | tee evidence/native-contract-regression.txt
+      - name: Install official emulator and exact system image, verify SDK tools
+        run: |
+          set -euo pipefail
+          source harness/ci/retro3706/android-toolchain.sh
+          android_sdk_init
+          # Standard runner SDK has preaccepted licenses. Do not script blanket consent.
+          "$sdkmanager_path" --sdk_root="$ANDROID_HOME" --install emulator platform-tools "$IMAGE" </dev/null
+          # Acceleration check is done in the refreshed unprivileged emulator shell.
+          "$sdkmanager_path" --sdk_root="$ANDROID_HOME" --list_installed > evidence/sdk-installed.txt
+          image_dir="$ANDROID_HOME/${IMAGE//;/\/}"
+          test -f "$image_dir/source.properties"
+          grep -E 'Pkg.Revision|AndroidVersion.ApiLevel|SystemImage.Abi' "$image_dir/source.properties" > evidence/system-image.txt
+          android_sdk_runtime_tools
+          android_sdk_activate_path "$PATH"
+          android_sdk_receipt > evidence/sdk-tools.txt
+          "$adb_path" version > evidence/adb.txt
+          "$aapt_path" version > evidence/aapt.txt
+          aapt2_path="$(android_sdk_checked_exe "${aapt_path%/*}/aapt2")"
+          "$aapt2_path" version > evidence/aapt2.txt 2>&1
+          grep -Fxq 'Android Asset Packaging Tool (aapt) 2.20-15087165' evidence/aapt2.txt
+          android_jar="$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -r "$android_jar"
+          /usr/bin/python3 -B harness/ci/retro3706/test-launcher.py --aapt "$aapt_path" --aapt2 "$aapt2_path" --jar "$android_jar" 2>&1 | tee evidence/compiled-launcher-regression.txt
+          "$avdmanager_path" list device > evidence/avd-devices.txt
+          grep -Eq '^[[:space:]]*id:.*"pixel"[[:space:]]*$' evidence/avd-devices.txt
+          test -x "$FLUTTER_ROOT/bin/flutter"
+          "$FLUTTER_ROOT/bin/flutter" --version > evidence/flutter.txt
+          "$JAVA_HOME/bin/java" -version 2> evidence/java.txt
+          gradle --version > evidence/gradle.txt
+      - name: Verify complete emulator ELF dependencies and install only measured Ubuntu host libraries
+        run: |
+          set -euo pipefail
+          source harness/ci/retro3706/android-toolchain.sh
+          android_sdk_init
+          android_sdk_runtime_tools
+          android_sdk_activate_path "$PATH"
+          android_sdk_receipt > evidence/dependency-sdk-tools.txt
+          cmp evidence/sdk-tools.txt evidence/dependency-sdk-tools.txt
+          blocked() { echo "BLOCKED: $*" | tee evidence/blocker.txt; exit 1; }
+          # Exact official 37.3.10 x86_64 startup/graphics ELF SHA manifest from
+          # Google's stable SDK archive. The Python code only traces the dynamic
+          # loader, with a local diagnostic search path; it never starts Android.
+          /usr/bin/python3 -B harness/ci/retro3706/emulator_runtime_deps.py --sdk-root "$ANDROID_HOME" --report evidence/host-deps-before.json --plan evidence/host-package-plan.txt
+          mapfile -t packages < evidence/host-package-plan.txt
+          if (( ${#packages[@]} )); then
+            # Only ordinary libraries measured absent on this disposable Ubuntu
+            # 24.04 standard runner. Existing host configuration not rewritten.
+            . /etc/os-release
+            test "$ID" = ubuntu && test "$VERSION_ID" = 24.04 && test "$(/usr/bin/dpkg --print-architecture)" = amd64 || blocked 'expected Ubuntu Noble amd64 runner'
+            test "$(id -un)" = runner && test "$(id -u)" != 0 || blocked 'not the normal hosted runner account'
+            test -r /usr/share/keyrings/ubuntu-archive-keyring.gpg || blocked 'official Ubuntu archive keyring missing'
+            sources="$(mktemp "$RUNNER_TEMP/retro3706-ubuntu-XXXXXX.list")"
+            cat >"$sources" <<'UBUNTU'
+          deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main universe
+          deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble-updates main universe
+          deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu noble-security main universe
+          UBUNTU
+            # Use only the temporary signed official Ubuntu sources. No vendor
+            # repositories, daemon or display-server installation; no upgrades
+            # command, insecure flags, global apt-source edits or permission edits.
+            [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]] || blocked 'invalid disposable runner identity'
+            apt_lists="/tmp/retro3706-ubuntu-lists-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            # Fresh, dedicated lists directory; normal traversal for apt's
+            # unprivileged download sandbox. Never chmod any existing path.
+            mkdir -m 0755 "$apt_lists"
+            apt_options=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$apt_lists" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= -o APT::Get::List-Cleanup=false -o APT::Update::Error-Mode=any -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+            requested=()
+            for pkg in "${packages[@]}"; do
+              [[ "$pkg" =~ ^[a-z0-9][a-z0-9+.-]+$ ]] || blocked 'invalid package plan entry'
+              status="$(/usr/bin/dpkg-query -W -f='${db:Status-Status}' "$pkg:amd64" 2>/dev/null || true)"
+              test "$status" != installed || blocked "package already installed but loader dependency missing: $pkg"
+              requested+=("$pkg:amd64")
+            done
+            /usr/bin/sudo -n -- /usr/bin/apt-get "${apt_options[@]}" update
+            pinned=()
+            for pkg in "${requested[@]}"; do
+              policy="$(LC_ALL=C /usr/bin/apt-cache "${apt_options[@]}" policy "$pkg")"
+              printf '%s\n' "$policy" >> evidence/host-package-policy.txt
+              candidate="$(printf '%s\n' "$policy" | /usr/bin/python3 -B harness/ci/retro3706/emulator_runtime_deps.py --check-policy)"
+              pinned+=("$pkg=$candidate")
+            done
+            printf '%s\n' "${pinned[@]}" > evidence/host-package-pinned.txt
+            /usr/bin/apt-get "${apt_options[@]}" --simulate --no-install-recommends --no-remove install "${pinned[@]}" | tee evidence/host-package-simulation.txt
+            /usr/bin/sudo -n -- /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get "${apt_options[@]}" --yes --no-install-recommends --no-remove install "${pinned[@]}"
+            /usr/bin/dpkg-query -W -f='${Package}:${Architecture} ${Version}\n' "${requested[@]}" > evidence/host-packages-installed.txt
+            for spec in "${pinned[@]}"; do
+              test "$(/usr/bin/dpkg-query -W -f='${Version}' "${spec%%=*}")" = "${spec#*=}" || blocked "installed package version differs: ${spec%%=*}"
+            done
+            rm -- "$sources"
+          else
+            printf '%s\n' 'No missing packages; no apt transaction.' > evidence/host-packages-installed.txt
+          fi
+          # All relevant loader roots must resolve after this single transaction.
+          # Never guess another library or bypass the actual executable.
+          /usr/bin/python3 -B harness/ci/retro3706/emulator_runtime_deps.py --sdk-root "$ANDROID_HOME" --report evidence/host-deps-after.json --plan evidence/host-package-after.txt --require-complete
+          "$emulator_path" -version > evidence/emulator-version.txt 2>&1
+      - name: Prepare exact disposable AVD and verify real KVM acceleration before build
+        run: |
+          set -euo pipefail
+          # Same ordinary account with only the previously approved group
+          # refresh. No elevation of the emulator, new grants or mode changes.
+          /usr/bin/sudo -n -H -u "$KVM_RUNNER_USER" -- /bin/bash "$GITHUB_WORKSPACE/harness/ci/retro3706/prepare-avd-scoped.sh" "$KVM_RUNNER_UID" "$KVM_RUNNER_GID" "$KVM_EXPECTED_GROUPS" "$KVM_DEVICE_BEFORE" "$ANDROID_HOME" "$JAVA_HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$IMAGE" </dev/null
+          test "$(cat evidence/prebuild-completed.txt)" = prebuild_verified
+          test -s evidence/prebuild-context.txt && test -s evidence/prebuild-accel.txt
+          grep -Fxq retro3706 evidence/prebuild-avds.txt
+      - name: Build both exact historical test-only APKs using the same locked Flutter SDK
+        run: |
+          set -euo pipefail
+          source harness/ci/retro3706/android-toolchain.sh
+          android_sdk_init
+          android_sdk_runtime_tools
+          android_sdk_activate_path "$PATH"
+          android_sdk_receipt > evidence/build-sdk-tools.txt
+          cmp evidence/sdk-tools.txt evidence/build-sdk-tools.txt
+          for kind in base fixed; do
+            root="$GITHUB_WORKSPACE/source-$kind"
+            receipt="$GITHUB_WORKSPACE/evidence/build-$kind"
+            mkdir -p "$receipt"
+            git -C "$root" rev-parse HEAD > "$receipt/source.txt"
+            git -C "$root" rev-parse 'HEAD^{tree}' > "$receipt/source-tree.txt"
+            sha256sum "$root/app/pubspec.lock" | cut -d' ' -f1 > "$receipt/pubspec-lock-sha256.txt"
+            python3 - "$root/app/pubspec.lock" <<'PYLOCK' > "$receipt/sqlite3-lock.txt"
+          import pathlib,re,sys
+          s=pathlib.Path(sys.argv[1]).read_text()
+          part=re.search(r"(?ms)^  sqlite3:\n(.*?)(?=^  \S|\Z)",s).group(1)
+          assert re.search(r'(?m)^    version: "3\.9\.1"$',part)
+          expected="8765980411f9b6733534efe9d014fad0750fa649590598772c04692deb34886b"
+          assert expected in part
+          print("version=3.9.1\npackage_sha256="+expected)
+          PYLOCK
+            cmp "$root/packages/dsh_tavern/test/support/t24_engine_harness.dart" harness/ci/retro4223/t24_engine_harness.dart
+            python3 - "$root" <<'PYMANIFEST' > "$receipt/source-launcher.txt"
+          from pathlib import Path
+          import hashlib,sys,xml.etree.ElementTree as ET
+          root=Path(sys.argv[1])
+          gradle=root/'app/android/app/build.gradle.kts'
+          manifest=root/'app/android/app/src/main/AndroidManifest.xml'
+          assert hashlib.sha256(gradle.read_bytes()).hexdigest()=="227b09a0a5fc7395b9c5f8143ee75df732e8e0eb95b4052e3af2f0ed2911cfa4"
+          assert hashlib.sha256(manifest.read_bytes()).hexdigest()=="a47cc95452bc5dc085c3bf3243fc5242857e808e667c0555d890c96d9ec99677"
+          ns="{http://schemas.android.com/apk/res/android}"
+          app=ET.parse(manifest).getroot().find("application")
+          activity=next(x for x in app.findall("activity") if x.get(ns+"name")==".MainActivity")
+          assert activity.get(ns+"exported")=="true"
+          enabled=[a for a in app.findall("activity-alias") if a.get(ns+"enabled")=="true"]
+          assert len(enabled)==1 and enabled[0].get(ns+"name")==".LauncherMist" and enabled[0].get(ns+"targetActivity")==".MainActivity" and enabled[0].get(ns+"exported")=="true"
+          assert any(i.find("action").get(ns+"name")=="android.intent.action.MAIN" and i.find("category").get(ns+"name")=="android.intent.category.LAUNCHER" for i in enabled[0].findall("intent-filter"))
+          print("package=io.github.ccch1mneyyy.dsh_app\nlauncher=io.github.ccch1mneyyy.dsh_app.LauncherMist\ntarget=io.github.ccch1mneyyy.dsh_app.MainActivity")
+          PYMANIFEST
+            (
+              cd "$root/app"
+              test ! -e lib/dev/retro4223
+              mkdir -p lib/dev/retro4223
+              cp "$GITHUB_WORKSPACE/harness/ci/retro4223/main.dart" "$GITHUB_WORKSPACE/harness/ci/retro4223/benchmark.dart" lib/dev/retro4223/
+              cp ../packages/dsh_tavern/test/support/t24_engine_harness.dart lib/dev/retro4223/
+              (cd lib/dev/retro4223; sha256sum *.dart) > "$receipt/fixture-sha256.txt"
+              "$FLUTTER_ROOT/bin/flutter" pub get --enforce-lockfile
+              python3 tool/l10n_merge.py --no-gen
+              "$FLUTTER_ROOT/bin/flutter" gen-l10n
+              printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
+              "$FLUTTER_ROOT/bin/flutter" build apk --debug --flavor x64 --target-platform android-x64 --target lib/dev/retro4223/main.dart --no-pub
+              test -f build/app/outputs/flutter-apk/app-x64-debug.apk
+              sha256sum build/app/outputs/flutter-apk/app-x64-debug.apk | cut -d' ' -f1 > "$receipt/apk-sha256.txt"
+              git diff --exit-code -- pubspec.lock pubspec.yaml ../packages/dsh_tavern/lib
+            )
+          done
+          cmp evidence/build-base/pubspec-lock-sha256.txt evidence/build-fixed/pubspec-lock-sha256.txt
+          cmp evidence/build-base/fixture-sha256.txt evidence/build-fixed/fixture-sha256.txt
+      - name: Boot one normal Android emulator and run both actual Tavern SQLite benchmarks
+        run: |
+          set -euo pipefail
+          /usr/bin/sudo -n -H -u "$KVM_RUNNER_USER" -- /bin/bash "$GITHUB_WORKSPACE/harness/ci/retro4223/run-4223-scoped.sh" "$KVM_RUNNER_UID" "$KVM_RUNNER_GID" "$KVM_EXPECTED_GROUPS" "$KVM_DEVICE_BEFORE" "$ANDROID_HOME" "$JAVA_HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$IMAGE" "$API" </dev/null
+      - name: Require both actual Android results, exact equivalence and measured samples
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -B harness/ci/retro4223/check-results.py --evidence evidence --harness "$GITHUB_SHA" --receipt evidence/paired-verdict.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: retro4223-android-sqlite-same-emulator
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: error

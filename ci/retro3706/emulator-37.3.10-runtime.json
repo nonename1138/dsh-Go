@@ -1,0 +1,433 @@
+{
+  "sdk_revision": "37.3.10",
+  "build_id": "16970787",
+  "official_archive": "https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip",
+  "archive_bytes": 350068887,
+  "archive_sha1": "5f7314368fc6c05c937f6991bb4106214dc389e7",
+  "archive_sha256": "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26",
+  "diagnostic_library_dirs": [
+    "lib64",
+    "lib64/qt/lib",
+    "lib64/gles_swiftshader",
+    "lib64/vulkan"
+  ],
+  "trace_roots": [
+    "emulator",
+    "emulator-check",
+    "qemu/linux-x86_64/qemu-system-x86_64",
+    "qemu/linux-x86_64/qemu-system-x86_64-headless",
+    "qemu-img",
+    "mksdcard",
+    "crashpad_handler",
+    "crashreport",
+    "netsimd",
+    "nimble_bridge",
+    "bin64/e2fsck",
+    "bin64/fsck.ext4",
+    "bin64/mkfs.ext4",
+    "bin64/resize2fs",
+    "bin64/tune2fs",
+    "lib64/libgfxstream_backend.so",
+    "lib64/gles_swiftshader/libEGL.so",
+    "lib64/gles_swiftshader/libGLES_CM.so",
+    "lib64/gles_swiftshader/libGLESv2.so",
+    "lib64/vulkan/libvulkan.so",
+    "lib64/vulkan/libvulkan.so.1",
+    "lib64/vulkan/libvk_swiftshader.so",
+    "lib64/vulkan/libxcb-aemu.so",
+    "lib64/qt/libexec/QtWebEngineProcess",
+    "lib64/qt/plugins/platforms/libqoffscreenAndroidEmu.so",
+    "lib64/qt/plugins/platforms/libqminimalAndroidEmu.so"
+  ],
+  "external_direct_sonames": [
+    "ld-linux-x86-64.so.2",
+    "libX11.so.6",
+    "libXext.so.6",
+    "libXi.so.6",
+    "libc.so.6",
+    "libdbus-1.so.3",
+    "libdl.so.2",
+    "libdrm.so.2",
+    "libexpat.so.1",
+    "libgcc_s.so.1",
+    "libm.so.6",
+    "libnspr4.so",
+    "libnss3.so",
+    "libnssutil3.so",
+    "libplc4.so",
+    "libplds4.so",
+    "libpng16.so.16",
+    "libpthread.so.0",
+    "libpulse.so.0",
+    "libresolv.so.2",
+    "librt.so.1",
+    "libsmime3.so",
+    "libutil.so.1",
+    "libuuid.so.1",
+    "libxcb.so.1",
+    "libxkbfile.so.1",
+    "libz.so.1"
+  ],
+  "files": {
+    "bin64/e2fsck": {
+      "sha256": "0373e5bfd914dcca287b40f85d6358d04fa57145321870c2ccddff145501c0f4",
+      "size": 475248
+    },
+    "bin64/fsck.ext4": {
+      "sha256": "ee265627626a5a7bdebfd697a7db34e39cfc18d99d50c09bcfd84aac29d22257",
+      "size": 475248
+    },
+    "bin64/mkfs.ext4": {
+      "sha256": "ba14d80078a807d5dcc5074d929f557ae78652c2d17e07b247f014eb9aa35759",
+      "size": 309896
+    },
+    "bin64/resize2fs": {
+      "sha256": "9165842ef534e740cf6392261082bec99bfc57f40708d9f18d2d8cebfa7925fb",
+      "size": 157512
+    },
+    "bin64/tune2fs": {
+      "sha256": "54d81d124a1e1833469ebaf000f9a8af90e950f8132c943bc28913d23fa46714",
+      "size": 282728
+    },
+    "crashpad_handler": {
+      "sha256": "b8525ff3047190f2262d0882aeccc7f4ba991a48bd7c2dad0755deb6b244b623",
+      "size": 3166456
+    },
+    "crashreport": {
+      "sha256": "0bcdd5b0ba3c5aa16f81c674ec2a732d5d24a12928f835f0ed1bbdf22b74d004",
+      "size": 3827016
+    },
+    "emulator": {
+      "sha256": "5c48296df39c35bad694a361312e3c9915e47d4061eed475b061c98625599173",
+      "size": 10144992
+    },
+    "emulator-check": {
+      "sha256": "d467e9e17fc307ff108e865bd43f7d0e5c07d7c9c6b8412524f78a5a988e39d0",
+      "size": 3167512
+    },
+    "lib64/gles_swiftshader/libEGL.so": {
+      "sha256": "481c137b6d8fe7480f3e74374d4fd002e33c9250dffd66a05684f5494982e012",
+      "size": 59064
+    },
+    "lib64/gles_swiftshader/libGLES_CM.so": {
+      "sha256": "f0488371cd5ad063831e6d6572fcd1d49935688ef86150269e545f6c30003c79",
+      "size": 6230832
+    },
+    "lib64/gles_swiftshader/libGLESv2.so": {
+      "sha256": "9471a220fd966c629278b1b6b99227dbe292e57c6374a59132a410370e795b06",
+      "size": 6800840
+    },
+    "lib64/libabseil_dll.so": {
+      "sha256": "14bc6eef5ce5a32a0f7dc24cb2f32d3785fa151ce68ce8b04bf424cc5cb0592f",
+      "size": 800264
+    },
+    "lib64/libandroid-emu-agents.so": {
+      "sha256": "ff63176e95a8369465b79543b5f6787a4ef2743ad8cc26b68d42d9f829e6fd22",
+      "size": 14304
+    },
+    "lib64/libandroid-emu-base-logging.so": {
+      "sha256": "427731ba4caa2169a65fe22141240a75eff696ed7ff87b0557ce77d60a629e50",
+      "size": 45336
+    },
+    "lib64/libandroid-emu-curl.so": {
+      "sha256": "e83f683b6b8009a643aea55c488bb66feac6604cc63edcd39045b824bbf48cb6",
+      "size": 3242680
+    },
+    "lib64/libandroid-emu-metrics.so": {
+      "sha256": "4f2a2734972bda5809815cebfd3023116c5adbc7a60703431daea11b92a81f64",
+      "size": 6746880
+    },
+    "lib64/libandroid-emu-protos.so": {
+      "sha256": "9b1a937dd64cdbdb5e3ba670317990242e7e4a822104071d55c09bed1021288c",
+      "size": 847440
+    },
+    "lib64/libandroid-emu-shared.so": {
+      "sha256": "b682f9d46e16ecb66b85ec3cc2fa36eb48cc59f3d6e188b99bfba974f062f3e6",
+      "size": 4936792
+    },
+    "lib64/libandroid-emu-tracing.so": {
+      "sha256": "d500e21213460e57be93ec868caa0b3cdeca356018ffb82f1073339b4b538e3e",
+      "size": 62200
+    },
+    "lib64/libandroid-webrtc.so": {
+      "sha256": "472b9c6c7b6a9dd5214ef3efeedb17b138fa234fa6e893ed5bdcc7ad465bc058",
+      "size": 34069768
+    },
+    "lib64/libc++.so": {
+      "sha256": "bd6e61007f7cb72c4e9e68901d9fff64e3d61fe41d96f38b1fc9c08237f94c93",
+      "size": 1355368
+    },
+    "lib64/libc++.so.1": {
+      "sha256": "a5e5c904291a01d2f0b7a3d04e53a0aa210da3a881ad6d120445ad2d4f16f185",
+      "size": 1355376
+    },
+    "lib64/libemugl_common.so": {
+      "sha256": "50b35048cb81f99241bab1c596f35d2c13fc0d2dd90fc63c7e3716e4b74b77a3",
+      "size": 24824
+    },
+    "lib64/libgfxstream_backend.so": {
+      "sha256": "65fa3ed2d439fc28ac725eb6bd60f24716d0c2aeef637e0499fcd629b24f4ace",
+      "size": 15876296
+    },
+    "lib64/libglib2_linux-x86_64.so": {
+      "sha256": "291317436a6944a5ca8fce7a4d4af30d7a89353620555bf40e547b0c9b70a4fd",
+      "size": 1289904
+    },
+    "lib64/libimage_converter.so": {
+      "sha256": "9cd353b36c66b84707c7cb5e5c9eb9ff165d8b7c618306d03f929bc3142045a9",
+      "size": 8096
+    },
+    "lib64/libprotobuf.so": {
+      "sha256": "fa51fc86d3f28c1b94803756aa22550348f05f65ecde841915d038bc360ce551",
+      "size": 2460264
+    },
+    "lib64/libprotobuf.so.28.4.0": {
+      "sha256": "fa51fc86d3f28c1b94803756aa22550348f05f65ecde841915d038bc360ce551",
+      "size": 2460264
+    },
+    "lib64/libshadertranslator.so": {
+      "sha256": "a8832f3f2d8f900b77d2e894b659c71ef5093afd514543bba3b398baa450804e",
+      "size": 1671640
+    },
+    "lib64/libtcmalloc_minimal.so.4": {
+      "sha256": "747aa105754329be0d771999ab4c1ae6d0201b8e9a419e3a80b694f5d9c295b1",
+      "size": 297704
+    },
+    "lib64/qt/lib/libQt6CoreAndroidEmu.so.6": {
+      "sha256": "db7efa4ee372ec6c148aec41af8afb1c7ab83cac7d1d1b728f322778956003d3",
+      "size": 5733104
+    },
+    "lib64/qt/lib/libQt6DBusAndroidEmu.so.6": {
+      "sha256": "2b10488e18f56037a6ebced6a83ce4c01a2a94a0580ec3230098eacc971b594b",
+      "size": 757944
+    },
+    "lib64/qt/lib/libQt6GuiAndroidEmu.so.6": {
+      "sha256": "7cf8296f375259ab877d7696803a7ad9c0703d86ca960925a84c694a14a79bf3",
+      "size": 7955904
+    },
+    "lib64/qt/lib/libQt6NetworkAndroidEmu.so.6": {
+      "sha256": "098dd5bfbba7eb9048200a3cc3e4196bce291726232cc3d0ea294de5e822ba47",
+      "size": 1365184
+    },
+    "lib64/qt/lib/libQt6PositioningAndroidEmu.so.6": {
+      "sha256": "b904283ef85d1664c24720b02d3a946eae539798a7f8621eef4b05c99abf4b1e",
+      "size": 628624
+    },
+    "lib64/qt/lib/libQt6QmlAndroidEmu.so.6": {
+      "sha256": "1e852b46a9735bb3ee873b4bc0a5ccd348c9788ac274024a45f99f7af8533852",
+      "size": 5740488
+    },
+    "lib64/qt/lib/libQt6QmlModelsAndroidEmu.so.6": {
+      "sha256": "9715f2b8057dd73a41c82d25cf13ebb31ae827938418ab6e9f3804c108edcb7a",
+      "size": 791288
+    },
+    "lib64/qt/lib/libQt6QuickAndroidEmu.so.6": {
+      "sha256": "a227099cc8de6462d7fbec39e5e46706c7f615e3d8331e3ec44e83e6977b7be3",
+      "size": 6596256
+    },
+    "lib64/qt/lib/libQt6QuickWidgetsAndroidEmu.so.6": {
+      "sha256": "b7f656b0f56db111a9f26f7fca99c67305bc9629d61c3e279fb870ac76469584",
+      "size": 110912
+    },
+    "lib64/qt/lib/libQt6SvgAndroidEmu.so.6": {
+      "sha256": "ed6cd8cc610f768c3f9c28565b37b2ebc3395d02cacd12cb246700c1776be255",
+      "size": 347616
+    },
+    "lib64/qt/lib/libQt6SvgWidgetsAndroidEmu.so.6": {
+      "sha256": "7890d68af1c58b6325906f5031623b76cd3ea46931d52217a8905762b349def2",
+      "size": 38760
+    },
+    "lib64/qt/lib/libQt6WebChannelAndroidEmu.so.6": {
+      "sha256": "e0486c38edc5af2062537d3ca3c8ee2e074a4aa8f05bc6258ab16f2fe11344ac",
+      "size": 254368
+    },
+    "lib64/qt/lib/libQt6WebEngineCoreAndroidEmu.so.6": {
+      "sha256": "47f6811889157b12cc3337a7eb73aeb2eae9c9e8cf7125d120cf6c027a3d1c13",
+      "size": 157045232
+    },
+    "lib64/qt/lib/libQt6WebEngineWidgetsAndroidEmu.so.6": {
+      "sha256": "942f299e589ceee2658df46d70fc94c7d6da9d0ffc85d5d3834d7d001e54d5e1",
+      "size": 140304
+    },
+    "lib64/qt/lib/libQt6WebSocketsAndroidEmu.so.6": {
+      "sha256": "bf1987ce0126c41167b76a5b7d907021f68f7cc3d1ea1869b6e89bdb2cdb8e44",
+      "size": 172192
+    },
+    "lib64/qt/lib/libQt6WidgetsAndroidEmu.so.6": {
+      "sha256": "8344d3b0c4325dc5bdaef2d30a2b0a8bc741ef066ec9941243cface8499950ab",
+      "size": 7231464
+    },
+    "lib64/qt/lib/libQt6XcbQpaAndroidEmu.so.6": {
+      "sha256": "fef34bf716206798cc34e903c92eb1743aa89dbed50ffade4f3af13e71be3b9b",
+      "size": 676200
+    },
+    "lib64/qt/lib/libX11-xcb.so.1": {
+      "sha256": "7638e9f043ba4fcf0a219e782c286b47b17785b0029f3cf15e9e510529bb1745",
+      "size": 14144
+    },
+    "lib64/qt/lib/libXau.so.6": {
+      "sha256": "abb13281838478b5d47463c0c512a655e339e4886c323f9758dc81bef561a326",
+      "size": 18776
+    },
+    "lib64/qt/lib/libXdmcp.so.6": {
+      "sha256": "814381cc28f9f83da24680f5e928b60a3b5b677a2cc7813add54c82911e1f8bb",
+      "size": 26888
+    },
+    "lib64/qt/lib/libfontconfig.so.1": {
+      "sha256": "6db38ead1abccfd689634eb31aec66a4f25a08614656bf464f8f730b319ff5d0",
+      "size": 285936
+    },
+    "lib64/qt/lib/libfreetype.so.6": {
+      "sha256": "89feb98ff85153f98c5024265bfe363520e52023dc78cf0856c5920d2fa8c154",
+      "size": 776352
+    },
+    "lib64/qt/lib/libjpeg.so.8": {
+      "sha256": "971e25b4aadae8acbc904e16a2648d8b3e85e586a0e64bb90466a5c69ea8f209",
+      "size": 539440
+    },
+    "lib64/qt/lib/libpcre2-16.so.0": {
+      "sha256": "aa33679f88088dbd0029860383d04a967b84b7f362b63a3eacbde17f8b07637b",
+      "size": 535328
+    },
+    "lib64/qt/lib/libxcb-cursor.so.0": {
+      "sha256": "35794978fa1ea695c093011fdeed874616dea6c4e5a0165336ebbdc1ce676025",
+      "size": 24176
+    },
+    "lib64/qt/lib/libxcb-icccm.so.4": {
+      "sha256": "2aec38b627f628601fc983a09cdf011adb70e47fa9b6caa1a059171b35e2d16d",
+      "size": 22552
+    },
+    "lib64/qt/lib/libxcb-image.so.0": {
+      "sha256": "db7872901e19a94c9a46d4edf0456339e5beb8fecc7ec975b8f721267e579c0f",
+      "size": 18624
+    },
+    "lib64/qt/lib/libxcb-keysyms.so.1": {
+      "sha256": "93f90ad2a68babd8eefd8683e697b6093fac5d81972e0abdd0d67960a810155f",
+      "size": 14584
+    },
+    "lib64/qt/lib/libxcb-randr.so.0": {
+      "sha256": "0bc6750337a92a05505c4c1b8c6bdc6bd435fa2d15a28ec83e6b3e1574c11aa0",
+      "size": 72000
+    },
+    "lib64/qt/lib/libxcb-render-util.so.0": {
+      "sha256": "1a68ddff64183fd0f1a59ce32839d60d8aff0fbec92c7d77e90974379be22181",
+      "size": 22968
+    },
+    "lib64/qt/lib/libxcb-render.so.0": {
+      "sha256": "b13fcf08f0ad021e78de568f961160b5c8c4d5528962f1ff4e11ca2d8b329411",
+      "size": 55640
+    },
+    "lib64/qt/lib/libxcb-shape.so.0": {
+      "sha256": "fcad45fcac5e11accb0df5e7ecd4d56feb9d4767b087667679dbe57f939c6faf",
+      "size": 14640
+    },
+    "lib64/qt/lib/libxcb-shm.so.0": {
+      "sha256": "ac8e6e9439477ae569d63cde45b29359713693cb8f8fc2175425b76223d86853",
+      "size": 14656
+    },
+    "lib64/qt/lib/libxcb-sync.so.1": {
+      "sha256": "09ef738e005a9023b2b6b9cffc7e970dd29363043f59a234f52924f151d1a4f1",
+      "size": 35152
+    },
+    "lib64/qt/lib/libxcb-util.so.1": {
+      "sha256": "a82b3804e54bd319e95b229ac395be3ee5381434cabc00810b628f43d6289f95",
+      "size": 22832
+    },
+    "lib64/qt/lib/libxcb-xfixes.so.0": {
+      "sha256": "873cdf29c0f0bba264662c5b8df618994538a9a7c5e471c081cecf7dd82446a1",
+      "size": 35128
+    },
+    "lib64/qt/lib/libxcb-xkb.so.1": {
+      "sha256": "bbf3eb7abab1e0e1f72ada13cd8d765c9bce074b630488621277dc988235cd90",
+      "size": 117072
+    },
+    "lib64/qt/lib/libxkbcommon-x11.so.0": {
+      "sha256": "b3723e018efa10e40ce992df5cbfcfe5430a33b3547122e7382af0c992e5f97e",
+      "size": 39984
+    },
+    "lib64/qt/lib/libxkbcommon.so.0": {
+      "sha256": "ad6f1dc6b5a3cf94db5f935b900e74ca2bc8c9954af6929a20c2a79a86ff1355",
+      "size": 264856
+    },
+    "lib64/qt/libexec/QtWebEngineProcess": {
+      "sha256": "cac415fb684c0fdbd0ac61b5a2771b60ea104658ae007e27c057b31417bf5bfc",
+      "size": 186144
+    },
+    "lib64/qt/plugins/platforms/libqminimalAndroidEmu.so": {
+      "sha256": "836666076529c02571e19b8aad98886fee245155ccfe66475c5931788fc165a7",
+      "size": 25992
+    },
+    "lib64/qt/plugins/platforms/libqoffscreenAndroidEmu.so": {
+      "sha256": "b24dacd1920bbc62c33fa0d55a039dca788d17b103288df21f8968215b8c9f72",
+      "size": 94776
+    },
+    "lib64/vulkan/glslangValidator": {
+      "sha256": "77e00bf683895f62f8d330690885f00ca308320f6caf47f050ee8ea936b59326",
+      "size": 7976760
+    },
+    "lib64/vulkan/libLLVM.so": {
+      "sha256": "97c44845a9d5adba4af74e8660c1f3c696b542cd65ee363a6aebd95634723373",
+      "size": 78022232
+    },
+    "lib64/vulkan/libedit.so.0": {
+      "sha256": "95c14eaf8993897f41a879e746e23bf62fba677b45b872e9666cee8981179ca4",
+      "size": 228104
+    },
+    "lib64/vulkan/libncurses.so.6": {
+      "sha256": "21250b65af7611f32f2f65121e64e25eed95776435bd4d1c0ca0fe2fdbf3f0ca",
+      "size": 385968
+    },
+    "lib64/vulkan/libvk_swiftshader.so": {
+      "sha256": "9e2cebc35ffd7f0dd234c219f6b3a1150801b4675ccc26498fcdfce8c79064e7",
+      "size": 4703056
+    },
+    "lib64/vulkan/libvulkan.so": {
+      "sha256": "c137499ef642212970b94f332d1b8a172f815952c2d6cbe227c6811453c5d1d1",
+      "size": 612992
+    },
+    "lib64/vulkan/libvulkan.so.1": {
+      "sha256": "27bf47e258e00653eef414882168caf0178031f1bb4ec8325f0477f15dde4994",
+      "size": 612992
+    },
+    "lib64/vulkan/libvulkan_lvp.so": {
+      "sha256": "99f212eb5d048e688d1d6d13fd60a244158f5172095baff7afe6415705fe30a1",
+      "size": 16975128
+    },
+    "lib64/vulkan/libxcb-aemu.so": {
+      "sha256": "b08eb66b993c56ca42bafd13bf33d53c89da9d11e51a76a1d2305724dd7b00e3",
+      "size": 821312
+    },
+    "lib64/vulkan/libxml2.so.2": {
+      "sha256": "d599429766173dd593d033a6136191fcb410dfa9a59f9e4830063efe79cbd5b4",
+      "size": 1376608
+    },
+    "lib64/vulkan/vk_swiftshader_icd.json": {
+      "sha256": "c0b871d345fda719a548c208d0265b8675151d640d80edec3c78c4d31c30bbb3",
+      "size": 126
+    },
+    "mksdcard": {
+      "sha256": "9cf2b7e4ca4b14fad8e77a86e012f01c572a80abf105334d5d9a72c8375db32b",
+      "size": 9848
+    },
+    "netsimd": {
+      "sha256": "00a8c0de72057e2d05da41802f87470e5cf13dfbf89308ebf45a538ae4370374",
+      "size": 27698808
+    },
+    "nimble_bridge": {
+      "sha256": "704c1a1e2e6fecd5a2317f467aa146014a3aeb08f6b2324107806fc8118f20c2",
+      "size": 11713904
+    },
+    "qemu-img": {
+      "sha256": "09140bb945f4c68012e3b2153449e45a65e5261c97a4f0675beafe26f287e383",
+      "size": 1391040
+    },
+    "qemu/linux-x86_64/qemu-system-x86_64": {
+      "sha256": "3c64d59c1a29010336d777d7f9354ac5a0cae151e4dbd2278ef3173538b1c5b3",
+      "size": 32597056
+    },
+    "qemu/linux-x86_64/qemu-system-x86_64-headless": {
+      "sha256": "b7b911bbecea4303624eab82de262550f4d29d389f5f7411de3f586ce0f2f596",
+      "size": 24400504
+    }
+  }
+}
