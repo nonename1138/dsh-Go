@@ -1,0 +1,117 @@
+name: Read-only hosted runner KVM diagnostic
+on:
+  push:
+    branches: [test/platform-kvm-diagnostic-v1]
+    paths: ['.github/workflows/retro-kvm-diagnostic.yml']
+permissions: {}
+concurrency:
+  group: retro-kvm-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  diagnostic:
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-kvm-diagnostic-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read device identity, effective access and official emulator acceleration check if installed
+        run: |
+          python3 - <<'PY'
+          import grp
+          import json
+          import os
+          from pathlib import Path
+          import platform
+          import shutil
+          import stat
+          import subprocess
+
+          report = {
+              "scope": "diagnosis only; no permission, group, driver or device changes",
+              "runner_image": os.getenv("ImageOS", "unknown"),
+              "runner_image_version": os.getenv("ImageVersion", "unknown"),
+              "architecture": platform.machine(),
+              "uid": os.getuid(),
+              "euid": os.geteuid(),
+              "gid": os.getgid(),
+              "egid": os.getegid(),
+              "groups": sorted(os.getgroups()),
+          }
+          try:
+              flags = set()
+              with open("/proc/cpuinfo", encoding="utf8") as cpu:
+                  for line in cpu:
+                      key, _, value = line.partition(":")
+                      if key.strip() in {"flags", "Features"}:
+                          flags.update(value.split())
+              report["cpu_vmx_exposed"] = "vmx" in flags
+              report["cpu_svm_exposed"] = "svm" in flags
+              report["cpu_hypervisor_flag"] = "hypervisor" in flags
+          except OSError as e:
+              report["cpuinfo_errno"] = e.errno
+          try:
+              report["kvm_group_gid"] = grp.getgrnam("kvm").gr_gid
+          except KeyError:
+              report["kvm_group_gid"] = None
+
+          membership = set(report["groups"]) | {report["egid"]}
+          path = "/dev/kvm"
+          try:
+              info = os.stat(path)
+              mode = stat.S_IMODE(info.st_mode)
+              read = os.access(path, os.R_OK)
+              write = os.access(path, os.W_OK)
+              char = stat.S_ISCHR(info.st_mode)
+              try:
+                  group = grp.getgrgid(info.st_gid).gr_name
+              except KeyError:
+                  group = None
+              report["device"] = {
+                  "exists": True, "character_device": char,
+                  "mode_octal": format(mode, "04o"),
+                  "owner_uid": info.st_uid, "group_gid": info.st_gid,
+                  "group_name": group,
+                  "effective_group_membership": info.st_gid in membership,
+                  "owner_read_write_bits": bool(mode & 0o400 and mode & 0o200),
+                  "group_read_write_bits": bool(mode & 0o040 and mode & 0o020),
+                  "other_read_write_bits": bool(mode & 0o004 and mode & 0o002),
+                  "process_readable": read, "process_writable": write,
+              }
+              if not char:
+                  report["classification"] = "path_is_not_character_device"
+              elif read and write:
+                  report["classification"] = "character_device_accessible"
+              elif (group == "kvm" and not info.st_gid in membership
+                    and report["device"]["group_read_write_bits"]):
+                  report["classification"] = "device_group_access_not_present_for_runner"
+              else:
+                  report["classification"] = "character_device_access_denied_other_or_unknown"
+          except FileNotFoundError:
+              report["device"] = {"exists": False}
+              report["classification"] = "device_missing"
+          except OSError as e:
+              report["device"] = {"stat_errno": e.errno}
+              report["classification"] = "device_stat_failed"
+
+          # Existing SDK's official check only. Never install or launch an emulator.
+          # Skip it if the device's existing access checks fail.
+          if report["classification"] == "character_device_accessible":
+              sdk = os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT")
+              emulator = str(Path(sdk) / "emulator" / "emulator") if sdk else None
+              if not emulator or not os.path.isfile(emulator) or not os.access(emulator, os.X_OK):
+                  emulator = shutil.which("emulator")
+              if emulator:
+                  try:
+                      p = subprocess.run([emulator, "-accel-check"], text=True,
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                         timeout=20, check=False)
+                      report["official_accel_check"] = {
+                          "exit_code": p.returncode, "output": p.stdout[:1000].strip()
+                      }
+                  except (OSError, subprocess.TimeoutExpired) as e:
+                      report["official_accel_check"] = {"error": type(e).__name__}
+              else:
+                  report["official_accel_check"] = {"not_preinstalled": True}
+          else:
+              report["official_accel_check"] = {"skipped": "device is not already accessible"}
+          print(json.dumps(report, indent=2, sort_keys=True))
+          PY
