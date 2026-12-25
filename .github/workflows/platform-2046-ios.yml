@@ -1,9 +1,9 @@
-name: Issue 2046 native iOS gesture proof v2 (Intel simulator)
+name: Issue 2046 native iOS gesture proof v3 (one Intel build)
 # Intentionally isolated owner test branch only. The new workflow does not need
 # to land on the default branch, and other existing workflows remain untouched.
 on:
   push:
-    branches: ['test/platform-2046-ios-intel-v2-20261225']
+    branches: ['test/platform-2046-ios-single-build-v3-20261225']
 permissions:
   contents: read
 concurrency:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   native:
-    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-2046-ios-intel-v2-20261225'
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-2046-ios-single-build-v3-20261225'
     runs-on: macos-26-intel
     timeout-minutes: 50
     strategy:
@@ -27,6 +27,12 @@ jobs:
       FLUTTER_VERSION: 3.47.7
       FLUTTER_SHA256: 17d39b000a5d0681e3f7b61a105a36f6f31dd41ab9073f625fd466f38035f901
     steps:
+      - name: Start bounded native evidence clock
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/2046-evidence"
+          date +%s | tee "$RUNNER_TEMP/2046-evidence/job-start.txt"
+          echo "NATIVE_JOB_START_EPOCH=$(cat "$RUNNER_TEMP/2046-evidence/job-start.txt")" >> "$GITHUB_ENV"
       - name: Check out the test-only branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned v7.0.1 from repository
         with:
@@ -34,6 +40,8 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             tooling/platform-regression/2046-ios
+      - name: Boot the exact simulator early (bounded, no background contention)
+        run: bash fixture/tooling/platform-regression/2046-ios/boot-simulator.sh "$RUNNER_TEMP/2046-evidence"
       - name: Check out the exact historical subject
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -41,20 +49,11 @@ jobs:
           ref: ${{ matrix.sha }}
           path: subject
           persist-credentials: false
-      - name: Install the existing pinned Flutter toolchain
+      - name: Install the existing pinned Flutter toolchain (bounded)
         run: |
-          set -euo pipefail
-          test -d "$DEVELOPER_DIR"
-          xcodebuild -version
-          test "$(uname -m)" = x86_64
-          archive="flutter_macos_${FLUTTER_VERSION}-stable.zip"
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$archive" "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive"
-          printf '%s  %s\n' "$FLUTTER_SHA256" "$RUNNER_TEMP/$archive" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/$archive" -x 'flutter/bin/cache/artifacts/engine/android-*/*' -d "$RUNNER_TEMP"
-          rm -f "$RUNNER_TEMP/$archive"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-          ruby -rxcodeproj -e 'puts Xcodeproj::VERSION; abort "Expected the audited Xcodeproj 1.28.1" unless Xcodeproj::VERSION == "1.28.1"'
-      - name: Run actual native XCTest drags on the simulator
+          python3 fixture/tooling/platform-regression/2046-ios/stage.py --out "$RUNNER_TEMP/2046-evidence" --name flutter-sdk --cap 420 -- \
+            bash fixture/tooling/platform-regression/2046-ios/install-flutter.sh
+      - name: Configure once, build-for-testing once, run the real native drags
         env:
           SUBJECT_SHA: ${{ matrix.sha }}
           SUBJECT_KIND: ${{ matrix.subject }}
@@ -64,7 +63,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned v4.6.2
         with:
-          name: issue-2046-v2-intel-${{ matrix.subject }}
+          name: issue-2046-v3-intel-${{ matrix.subject }}
           path: |
             ${{ runner.temp }}/2046-evidence/*.txt
             ${{ runner.temp }}/2046-evidence/*.log
@@ -76,28 +75,38 @@ jobs:
           retention-days: 3
   compare:
     needs: native
-    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-2046-ios-intel-v2-20261225'
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-2046-ios-single-build-v3-20261225'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Fetch the two native result artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # pinned v8.0.2 from repository
         with:
-          pattern: issue-2046-v2-intel-*
+          pattern: issue-2046-v3-intel-*
           path: evidence
       - name: Verify same fixture, exact historical subjects and distinct native verdicts
         run: |
           set -euo pipefail
-          base=evidence/issue-2046-v2-intel-baseline
-          fixed=evidence/issue-2046-v2-intel-fixed
+          base=evidence/issue-2046-v3-intel-baseline
+          fixed=evidence/issue-2046-v3-intel-fixed
           cmp "$base/fixture-sha256.txt" "$fixed/fixture-sha256.txt"
           cmp "$base/platform-identity.json" "$fixed/platform-identity.json"
           cmp "$base/native-product.json" "$fixed/native-product.json"
+          cmp "$base/pubspec-lock-sha256.txt" "$fixed/pubspec-lock-sha256.txt"
           test "$(cat "$base/source-commit.txt")" = da15c4d81b3c56b58c070838898fcb7a3df33d73
           test "$(cat "$fixed/source-commit.txt")" = b45f5b4aa7745f17c93fec04972c5cb647b82a4f
-          python3 - "$base/verdict.json" "$fixed/verdict.json" <<'PY'
+          test "$(cat "$base/source-tree.txt")" = e3147fbf259c3d398ad486ff0bf521f64e7ab213
+          test "$(cat "$fixed/source-tree.txt")" = 8d4aa3d590fcd7544dfca3d77dff4e45bf40d336
+          python3 - "$base/verdict.json" "$fixed/verdict.json" "$base/stage-verdict.json" "$fixed/stage-verdict.json" "$base/native-build-product.json" "$fixed/native-build-product.json" <<'PY'
           import json,sys
-          base,fixed=[json.load(open(p)) for p in sys.argv[1:]]
+          base,fixed,base_stages,fixed_stages,base_product,fixed_product=[json.load(open(p)) for p in sys.argv[1:]]
+          for subject,stages,product in (('baseline',base_stages,base_product),('fixed',fixed_stages,fixed_product)):
+              assert stages['subject']==subject and stages['singleBuildForTesting'] and stages['testWithoutBuilding']
+              assert stages['stages']==29
+              assert product['target']=='Gesture2046UITests' and product['appIdentifier']=='io.github.ccch1mneyyy.dshgo'
+              assert product['appArch']==product['testBundleArch']=='x86_64' and 'x86_64' in product['hostArchs']
+              assert product['usesDestinationArtifacts'] is False
+              assert product['manifestFormat'] in (1,2) and len(product['manifestSHA256'])==64
           assert base['conclusion']=='specific native red reproduced'
           assert fixed['conclusion']=='native green verified'
           print('Same iPhone 17 Pro iOS 26.5 Intel simulator and fixture; both native baseline conflicts reproduced, both fixed cases and controls passed.')

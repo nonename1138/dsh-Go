@@ -19,3 +19,73 @@ Because v1 arm64 yielded no native gesture observations and hit capacity limits,
 Cloud Linux cannot run Xcode/iOS Simulator. Actual Ruby project-generation and both 10-case synthetic Python gates passed locally; the unchanged gesture fixture compiled in v1, but v2 has not run. The reporter's physical ARM iOS 27.2 device is distinct. This tests the recreated synthetic HomeShell/ChatScreen UI, not any real chat, actual device, system back behavior, full engine or all gestures.
 
 References: [Apple native coordinate drag API](https://developer.apple.com/documentation/xcuiautomation/xcuicoordinate/press%28forduration%3Athendragto%3Awithvelocity%3Athenholdforduration%3A%29), [historical owner repair](https://github.com/nonename1138/dsh-Go/commit/b45f5b4aa7745f17c93fec04972c5cb647b82a4f), [report](https://github.com/ccch1mneyyy/dsh-Go/issues/2046).
+
+## v3: eliminate the duplicate app build, fail early and locate the bottleneck
+
+Actual v2 Intel run 51784827201, baseline job 160092446430 (artifact
+17851205784), fixed job 160092446119 (artifact 17850548605), was cancelled at
+the unchanged 50-minute job cap. Both matched actual simulator Runner apps
+built (411.7 / 492.1 seconds), Dart analysis clean (103.6 / 118.3 seconds),
+and resolved native UI product/executable settings were valid. No native
+gesture assertion or pointer JSONL was produced. The baseline actual second
+Xcode log showed Swift package resolution, 139 SwiftCompile and 29 CompileC
+entries and reached the Flutter phase `Script-9740EEB61CF901F6004384FC.sh`
+before cancellation. It used a separate DerivedData build directory and an
+enabled/default index store. The historical PBX marks that Flutter backend
+build phase always out of date. The fixed artifact lacks native.log after
+settings preflight; there is no evidence whether boot or installation blocked
+it. Do not attribute that to the app bug. Baseline actual boot took 4m41s.
+The historical official Rust owner build compiled all three pinned targets
+(about 11 minutes total), and the upstream iOS workflow says concurrent
+background boot/download/native build made its 3-core runner slower, not faster.
+
+The new isolated branch is `test/platform-2046-ios-single-build-v3-20261225`.
+No ARM fallback, no increase of the 50-minute cap. Start a 45-minute work
+deadline before checkout, leaving time for artifact upload. Boot the exact
+same iPhone 17 Pro / iOS 26.5 (23F77) / Intel simulator early and sequentially,
+capped at six minutes; verify actual Booted state and app absence before
+expensive work. Every external stage has its own capped duration and start /
+end / exit receipts. Incomplete, timeout, process failure and cancellation
+cannot be considered an expected native red.
+
+Preserve the actual original native owner preparation (including all three
+architecture slices, pinned Cargo dependencies, upstream sources, generated
+opt-in config and license inventory). Instead of calling the original wrapper
+that additionally compiles the app, call its same native owner script and then
+the pinned Flutter SDK's `build ios --simulator --debug --config-only --no-pub`
+on the same Dart fixture. Before this, a locked pub resolution and strict
+`flutter analyze --no-pub --fatal-infos --fatal-warnings` are mandatory.
+Flutter's exact 3.47.7 source updates generated Xcode settings and normal SPM /
+CocoaPods dependency handling BEFORE returning in config-only mode. This
+historical project references the generated SPM package; we verify it and
+any CocoaPods fallback lock without forcing CocoaPods. Assert no app bundle
+exists after config-only. Generate the same isolated native UI test target
+and resolve the same product preflight with the exact Flutter SPM cache path.
+
+Run **one** Xcode `build-for-testing` for the isolated UI scheme, fixed
+destination and uniquely allocated DerivedData, reusing Flutter's normal
+`build/ios/SourcePackages` cache and official CI no-index-store setting. No
+plugin/signature validation skips, no permission or production source changes.
+Select exactly one *generated* xctestrun, validate the actual test runner,
+native test bundle and app paths/identifiers/Mach-O architectures under this
+build's products; no manual manifest construction or editing. Then use
+Apple's `test-without-building -xctestrun …` with the same native simulator,
+and no redundant simctl install or Runner rebuild. Verify fresh profile before
+test, and actual app trace plus unchanged original XCTest/checker proof after.
+A build success alone or any failed/stalled installation cannot count as a red
+or green gesture verdict. The old original Swift/Dart fixture and result
+checker are byte-for-byte unchanged.
+
+Pinned primary references:
+- Flutter `build_ios.dart` config-only and `usesPubOption`: https://github.com/flutter/flutter/blob/abaf9c523780a608bd46686fd5e53740a07077f8/packages/flutter_tools/lib/src/commands/build_ios.dart
+- Flutter `ios/mac.dart` generated settings, dependency setup before config-only return, actual CI build flags: https://github.com/flutter/flutter/blob/abaf9c523780a608bd46686fd5e53740a07077f8/packages/flutter_tools/lib/src/ios/mac.dart
+- Flutter SPM cloned cache arguments and package validation: https://github.com/flutter/flutter/blob/abaf9c523780a608bd46686fd5e53740a07077f8/packages/flutter_tools/lib/src/ios/xcodeproj.dart
+- Flutter strict analyze flags: https://github.com/flutter/flutter/blob/abaf9c523780a608bd46686fd5e53740a07077f8/packages/flutter_tools/lib/src/commands/analyze.dart
+- Apple build-for-testing and test-without-building: https://developer.apple.com/documentation/xcode/configuring-your-xcode-cloud-workflow-s-actions and https://developer.apple.com/videos/play/wwdc2019/413/
+
+Local unit tests for stage timeouts, exact manifest/product selectors and
+receipt gating use synthetic subprocess/plist fixtures. They are NOT actual
+macOS build or native gestures. The speed-up is a design eliminating a
+duplicate full compile, not a benchmark or promised native pass. Only an
+actual matched v3 pair with complete new receipts and original native proof
+can establish viability for the other retrospective iOS cases.
