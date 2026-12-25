@@ -1,0 +1,105 @@
+name: Issue 686 native iOS preview focus proof (Intel simulator)
+# Intentionally isolated owner test branch only. The new workflow does not need
+# to land on the default branch, and other existing workflows remain untouched.
+on:
+  push:
+    branches: ['test/platform-686-ios-20261225']
+permissions:
+  contents: read
+concurrency:
+  group: issue-686-native-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  native:
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-686-ios-20261225'
+    runs-on: macos-26-intel
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - subject: baseline
+            sha: da15c4d81b3c56b58c070838898fcb7a3df33d73
+          - subject: fixed
+            sha: a568dc7a7b0d13d030971aebaa8645276a72b22d
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      FLUTTER_VERSION: 3.47.7
+      FLUTTER_SHA256: 17d39b000a5d0681e3f7b61a105a36f6f31dd41ab9073f625fd466f38035f901
+    steps:
+      - name: Check out the test-only branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned v7.0.1 from repository
+        with:
+          path: fixture
+          sparse-checkout: tooling/platform-regression/686-ios
+          persist-credentials: false
+      - name: Check out the exact historical subject
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: nonename1138/dsh-Go
+          ref: ${{ matrix.sha }}
+          path: subject
+          persist-credentials: false
+      - name: Install the existing pinned Flutter toolchain
+        run: |
+          set -euo pipefail
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          test "$(uname -m)" = x86_64
+          archive="flutter_macos_${FLUTTER_VERSION}-stable.zip"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$archive" "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive"
+          printf '%s  %s\n' "$FLUTTER_SHA256" "$RUNNER_TEMP/$archive" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/$archive" -x 'flutter/bin/cache/artifacts/engine/android-*/*' -d "$RUNNER_TEMP"
+          rm -f "$RUNNER_TEMP/$archive"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          ruby -rxcodeproj -e 'puts Xcodeproj::VERSION; abort "Expected the audited Xcodeproj 1.28.1" unless Xcodeproj::VERSION == "1.28.1"'
+      - name: Run actual native XCTest previews and keyboard on the simulator
+        env:
+          SUBJECT_SHA: ${{ matrix.sha }}
+          SUBJECT_KIND: ${{ matrix.subject }}
+        run: |
+          bash fixture/tooling/platform-regression/686-ios/run-native.sh subject "$SUBJECT_SHA" fixture/tooling/platform-regression/686-ios "$RUNNER_TEMP/686-evidence" "$SUBJECT_KIND"
+      - name: Preserve test evidence only (no app binaries or secrets)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned v4.6.2
+        with:
+          name: issue-686-native-intel-${{ matrix.subject }}
+          path: |
+            ${{ runner.temp }}/686-evidence/*.txt
+            ${{ runner.temp }}/686-evidence/*.log
+            ${{ runner.temp }}/686-evidence/*.json
+            ${{ runner.temp }}/686-evidence/*.jsonl
+            ${{ runner.temp }}/686-evidence/native.xcresult
+            ${{ runner.temp }}/686-evidence/attachments
+          if-no-files-found: warn
+          retention-days: 3
+  compare:
+    needs: native
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-686-ios-20261225'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch the two native result artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # pinned v8.0.2 from repository
+        with:
+          pattern: issue-686-native-intel-*
+          path: evidence
+      - name: Verify same fixture, exact historical subjects and distinct native verdicts
+        run: |
+          set -euo pipefail
+          base=evidence/issue-686-native-intel-baseline
+          fixed=evidence/issue-686-native-intel-fixed
+          cmp "$base/fixture-sha256.txt" "$fixed/fixture-sha256.txt"
+          cmp "$base/platform-identity.json" "$fixed/platform-identity.json"
+          cmp "$base/native-product.json" "$fixed/native-product.json"
+          test "$(cat "$base/source-commit.txt")" = da15c4d81b3c56b58c070838898fcb7a3df33d73
+          test "$(cat "$fixed/source-commit.txt")" = a568dc7a7b0d13d030971aebaa8645276a72b22d
+          test "$(cat "$base/source-tree.txt")" = e3147fbf259c3d398ad486ff0bf521f64e7ab213
+          test "$(cat "$fixed/source-tree.txt")" = 6995af0b76a8ad591a524077e29da0fa6a26f0b3
+          python3 - "$base/verdict.json" "$fixed/verdict.json" <<'PY'
+          import json,sys
+          base,fixed=[json.load(open(p)) for p in sys.argv[1:]]
+          assert base['conclusion']=='six native red reproduced, control passed'
+          assert fixed['conclusion']=='seven native green verified'
+          print('Same iPhone 17 Pro iOS 26.5 Intel simulator and fixture; six native baseline focus/keyboard regressions reproduced, seven fixed/control cases passed.')
+          PY
