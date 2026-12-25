@@ -1,7 +1,7 @@
-name: Isolated Android picker #3706 (KVM group v2)
+name: Isolated Android picker #3706 (SDK path v3)
 on:
   push:
-    branches: [test/platform-android-picker-3706-v2]
+    branches: [test/platform-android-picker-3706-v3]
     paths: ['.github/workflows/retro-android-picker-3706.yml', 'ci/retro3706/**']
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   picker:
-    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-android-picker-3706-v2'
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-android-picker-3706-v3'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -43,6 +43,7 @@ jobs:
           git -C source rev-parse HEAD | tee evidence/source.txt
           git -C source rev-parse 'HEAD^{tree}' > evidence/source-tree.txt
           git -C harness rev-parse HEAD > evidence/harness.txt
+          sha256sum harness/.github/workflows/retro-android-picker-3706.yml harness/ci/retro3706/* > evidence/harness-sha256.txt
           sha256sum source/app/pubspec.lock > evidence/pubspec-lock-sha256.txt
           printf '%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}" > evidence/runner-image.txt
           test "$(git -C source rev-parse HEAD)" = "$EXPECTED"
@@ -110,37 +111,55 @@ jobs:
         with:
           gradle-version: '9.3.1'
           cache-disabled: true
-      - name: Install official emulator and exact system image
+      - name: Verify the SDK PATH regression with isolated synthetic tools
+        run: |
+          set -euo pipefail
+          python3 harness/ci/retro3706/test_toolchain.py 2>&1 | tee evidence/toolchain-regression.txt
+      - name: Install official emulator and exact system image, verify SDK tools
         env:
           IMAGE: ${{ matrix.image }}
         run: |
           set -euo pipefail
-          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if ! test -x "$sdk"; then sdk="$(command -v sdkmanager)"; fi
+          source harness/ci/retro3706/android-toolchain.sh
+          android_sdk_init
           # Standard runner SDK has preaccepted licenses. Do not script blanket consent.
-          "$sdk" --install emulator platform-tools "$IMAGE" </dev/null
+          "$sdkmanager_path" --sdk_root="$ANDROID_HOME" --install emulator platform-tools "$IMAGE" </dev/null
           # Acceleration check is done in the refreshed unprivileged emulator shell.
-          "$sdk" --list_installed > evidence/sdk-installed.txt
+          "$sdkmanager_path" --sdk_root="$ANDROID_HOME" --list_installed > evidence/sdk-installed.txt
           image_dir="$ANDROID_HOME/${IMAGE//;/\/}"
           test -f "$image_dir/source.properties"
           grep -E 'Pkg.Revision|AndroidVersion.ApiLevel|SystemImage.Abi' "$image_dir/source.properties" > evidence/system-image.txt
-          adb version > evidence/adb.txt
-          flutter --version > evidence/flutter.txt
-          java -version 2> evidence/java.txt
+          android_sdk_runtime_tools
+          android_sdk_activate_path "$PATH"
+          android_sdk_receipt > evidence/sdk-tools.txt
+          "$adb_path" version > evidence/adb.txt
+          "$emulator_path" -version > evidence/emulator-version.txt 2>&1
+          "$aapt_path" version > evidence/aapt.txt
+          "$avdmanager_path" list device > evidence/avd-devices.txt
+          grep -Eq '^[[:space:]]*id:.*"pixel"[[:space:]]*$' evidence/avd-devices.txt
+          test -x "$FLUTTER_ROOT/bin/flutter"
+          "$FLUTTER_ROOT/bin/flutter" --version > evidence/flutter.txt
+          "$JAVA_HOME/bin/java" -version 2> evidence/java.txt
           gradle --version > evidence/gradle.txt
       - name: Build historical app with identical test-only Dart entrypoint
         working-directory: source/app
         run: |
           set -euo pipefail
+          source ../../harness/ci/retro3706/android-toolchain.sh
+          android_sdk_init
+          android_sdk_runtime_tools
+          android_sdk_activate_path "$PATH"
+          android_sdk_receipt > ../../evidence/build-sdk-tools.txt
+          cmp ../../evidence/sdk-tools.txt ../../evidence/build-sdk-tools.txt
           test ! -e lib/dev/retro_gallery_probe.dart
           mkdir -p lib/dev
           cp ../../harness/ci/retro3706/retro_gallery_probe.dart lib/dev/retro_gallery_probe.dart
           sha256sum lib/dev/retro_gallery_probe.dart > ../../evidence/probe-sha256.txt
-          flutter pub get --enforce-lockfile
+          "$FLUTTER_ROOT/bin/flutter" pub get --enforce-lockfile
           python3 tool/l10n_merge.py --no-gen
-          flutter gen-l10n
+          "$FLUTTER_ROOT/bin/flutter" gen-l10n
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
-          flutter build apk --debug --flavor x64 --target-platform android-x64 --target lib/dev/retro_gallery_probe.dart --no-pub
+          "$FLUTTER_ROOT/bin/flutter" build apk --debug --flavor x64 --target-platform android-x64 --target lib/dev/retro_gallery_probe.dart --no-pub
           git diff --exit-code -- pubspec.lock pubspec.yaml lib/state/attachments.dart lib/media/gallery_picker.dart lib/ui/forum/forum_composer_sheet.dart
           test -f build/app/outputs/flutter-apk/app-x64-debug.apk
           sha256sum build/app/outputs/flutter-apk/app-x64-debug.apk > ../../evidence/apk-sha256.txt
@@ -161,7 +180,7 @@ jobs:
           workspace="$4"; shift 4
           IMAGE="$1"; API="$2"; VARIANT="$3"; SOURCE="$4"
           cd "$workspace"
-          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:/usr/bin:/bin"
+          export PATH=/usr/bin:/bin
           export LC_ALL=C
           blocked() { echo "BLOCKED: $*" | tee evidence/blocker.txt; exit 1; }
           test "$(id -u)" = "$expected_uid" && test "$(id -ru)" = "$expected_uid" && test "$expected_uid" != 0 || blocked 'emulator shell is not original unprivileged UID'
@@ -170,7 +189,13 @@ jobs:
           test "$actual_groups" = "$expected_groups" || blocked 'emulator shell group set differs'
           test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$expected_device" || blocked 'KVM device identity or mode differs'
           test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm || blocked 'unprivileged KVM access not established'
-          emu="$ANDROID_HOME/emulator/emulator"
+          source harness/ci/retro3706/android-toolchain.sh
+          android_sdk_init
+          android_sdk_runtime_tools
+          android_sdk_activate_path /usr/bin:/bin
+          android_sdk_receipt > evidence/scoped-sdk-tools.txt
+          cmp evidence/sdk-tools.txt evidence/scoped-sdk-tools.txt
+          emu="$emulator_path"
           test -x "$emu" && test ! -u "$emu" && test ! -g "$emu" || blocked 'normal non-setuid emulator executable required'
           "$emu" -accel-check | tee evidence/accel.txt
           grep -Eq '^KVM \(version [0-9]+\) is installed and usable\.?[[:space:]]*$' evidence/accel.txt || blocked 'official check did not confirm usable KVM'
@@ -178,12 +203,10 @@ jobs:
           export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
           mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
-          avdm="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
-          if ! test -x "$avdm"; then avdm="$(command -v avdmanager)"; fi
-          printf 'no\n' | "$avdm" create avd -n retro3706 -k "$IMAGE" --device pixel
+          printf 'no\n' | "$avdmanager_path" create avd -n retro3706 -k "$IMAGE" --device pixel
           "$emu" -avd retro3706 -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader >"$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
-          trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true' EXIT
+          trap '"$adb_path" -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true' EXIT
           # Verify the actual process only after exec of the canonical stock
           # SDK launcher or one of its expected x86_64 QEMU executable paths.
           emulator_dir="$(readlink -f "$ANDROID_HOME/emulator")"
@@ -224,20 +247,19 @@ jobs:
           done
           test -n "$emulator_exe" || blocked 'launched child did not exec the normal SDK emulator'
           verify_emulator_process after_exec
-          timeout 180 adb -s emulator-5554 wait-for-device
-          timeout 240 bash -c 'until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
-          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d "\r")" = "$API"
+          timeout 180 "$adb_path" -s emulator-5554 wait-for-device
+          timeout 240 /bin/bash -c 'until [ "$("$1" -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done' _ "$adb_path"
+          test "$("$adb_path" -s emulator-5554 shell getprop ro.build.version.sdk | tr -d "\r")" = "$API"
           verify_emulator_process after_boot
           test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$expected_device" || blocked 'KVM device identity or mode changed after boot'
           apk=source/app/build/app/outputs/flutter-apk/app-x64-debug.apk
-          aapt="$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -type f -name aapt -print | sort -V | tail -1)"
-          test -x "$aapt"
-          badging="$("$aapt" dump badging "$apk")"
+          badging="$("$aapt_path" dump badging "$apk")"
           pkg="$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)"
           activity="$(printf '%s\n' "$badging" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)"
           test -n "$pkg" && test -n "$activity"
-          adb -s emulator-5554 install "$apk"
-          python3 harness/ci/retro3706/probe.py --serial emulator-5554 --package "$pkg" --activity "$activity" --variant "$VARIANT" --api "$API" --source "$SOURCE" --report evidence/result.json
+          "$adb_path" -s emulator-5554 install "$apk"
+          # probe.py uses subprocess("adb"), verified above from this process PATH.
+          /usr/bin/python3 harness/ci/retro3706/probe.py --serial emulator-5554 --package "$pkg" --activity "$activity" --variant "$VARIANT" --api "$API" --source "$SOURCE" --report evidence/result.json
           SCOPED_RUNNER
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
