@@ -9,15 +9,13 @@ on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Full 40-char commit SHA on main (empty = current ref HEAD)
-        required: false
+        description: Exact historical #4117 candidate commit (test-only branch)
+        required: true
         type: string
-        default: ''
       aot_run_id:
-        description: Optional ohos-compile.yml run ID to reuse existing ohos-aot-<sha> artifact
-        required: false
+        description: Successful candidate ohos-compile.yml manual run ID
+        required: true
         type: string
-        default: ''
 
 permissions:
   contents: read
@@ -40,6 +38,7 @@ env:
 
 jobs:
   resolve:
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/issue-4117-ohos-build-only-v3' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -49,25 +48,16 @@ jobs:
         id: sha
         env:
           INPUT_SHA: ${{ inputs.source_sha }}
-          DEFAULT_SHA: ${{ github.sha }}
+          AOT_RUN_ID: ${{ inputs.aot_run_id }}
         run: |
-          sha="${INPUT_SHA:-$DEFAULT_SHA}"
-          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "source_sha must be a full 40-char lowercase commit SHA: $sha" >&2
+          if [[ "$INPUT_SHA" != "1735e11fa279871c2ed14df26cf217d99e16346a" || ! "$AOT_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo 'This retrospective build requires the exact #4117 candidate SHA and a completed AOT run ID.' >&2
             exit 1
           fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-
-  compile:
-    needs: resolve
-    if: ${{ inputs.aot_run_id == '' }}
-    uses: ./.github/workflows/ohos-compile.yml
-    with:
-      source_sha: ${{ needs.resolve.outputs.sha }}
+          echo "sha=$INPUT_SHA" >> "$GITHUB_OUTPUT"
 
   package:
-    needs: [resolve, compile]
-    if: ${{ always() && needs.resolve.result == 'success' && (needs.compile.result == 'success' || needs.compile.result == 'skipped') }}
+    needs: resolve
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -75,6 +65,28 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
+
+      - name: Verify exact checkout and trusted AOT run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AOT_RUN_ID: ${{ inputs.aot_run_id }}
+          TARGET_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$AOT_RUN_ID" |
+            jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$TARGET_SHA" '
+              .head_sha == $sha and .status == "completed" and
+              .conclusion == "success" and .event == "workflow_dispatch" and
+              (.path | split("@")[0]) == ".github/workflows/ohos-compile.yml" and
+              .head_branch == "fix/issue-4117-base-da15c4d-8b5f2284" and
+              .repository.full_name == $repo and .head_repository.full_name == $repo
+            ' > /dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$AOT_RUN_ID/artifacts?name=ohos-aot-$TARGET_SHA" |
+            jq -e --arg name "ohos-aot-$TARGET_SHA" '
+              .total_count == 1 and (.artifacts | length == 1) and
+              .artifacts[0].name == $name and .artifacts[0].expired == false
+            ' > /dev/null
 
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
@@ -162,9 +174,10 @@ jobs:
           mv "$work/node/node-v${NODE_SRC_VERSION}/src" "$HOME/.cache/dsh-ohos-node-headers"
           test -f "$HOME/.cache/dsh-ohos-node-headers/node_api.h"
 
-          # 2. Verified prebuilt OHOS arm64-v8a native libs from public bootstrap release
+          # 2. Fetch the same locked bootstrap from its already-public upstream
+          # release (a fork makes no copy of releases); keep the SHA256 check below.
           gh release download "${NATIVE_BOOTSTRAP_TAG}" \
-            --repo "${{ github.repository }}" \
+            --repo "ccch1mneyyy/dsh-Go" \
             --pattern "${NATIVE_BOOTSTRAP_ASSET}" \
             --dir "$work"
           echo "${NATIVE_BOOTSTRAP_SHA256}  ${work}/${NATIVE_BOOTSTRAP_ASSET}" | sha256sum -c -
@@ -189,15 +202,18 @@ jobs:
           PY
           rm -rf "$work"
 
-      - name: Download ohos-aot from compile job
-        if: ${{ inputs.aot_run_id == '' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ohos-aot-${{ needs.resolve.outputs.sha }}
-          path: ${{ runner.temp }}/ohos-aot
+      - name: Verify locked native libraries (including on a cache hit)
+        run: |
+          cd "$HOME/.cache/dsh-ohos-native-libs"
+          sha256sum -c <<'SUMS'
+          0c0c742e9fa07af04c16b6018c43df1116ef2786732958e8644eae23bdf2d6a3  libnode.so
+          b399b14affe1f1150f2d0cda5d015d2c44cdb529e24683b47d26fd422339e1d9  libdsh_flock.so
+          6deff258887fdaeaed34f4b497a7212423eab5e4f0f32a994bc94ff781f73ad5  libdsh_require_builtin.so
+          363319133667369f8512b750c40a6c1a9fbd11352298315783b4262bf429b216  libsqlite3.so
+          b4d93cdfac02a4d689436664ed6f48fba35d1a3f1e7b92f587b3d994e24029da  libdsh_image_codec.so
+          SUMS
 
-      - name: Download ohos-aot from existing ohos-compile run
-        if: ${{ inputs.aot_run_id != '' }}
+      - name: Download ohos-aot from verified compile run
         env:
           GH_TOKEN: ${{ github.token }}
           AOT_RUN_ID: ${{ inputs.aot_run_id }}
@@ -228,10 +244,56 @@ jobs:
           sha256sum "$hap"
           echo "hap=$hap" >> "$GITHUB_OUTPUT"
 
+      # Retain evidence, not a distributable HAP or rehosted bootstrap binaries.
+      - name: Create build-only receipt
+        env:
+          HAP_PATH: ${{ steps.build.outputs.hap }}
+          TARGET_SHA: ${{ needs.resolve.outputs.sha }}
+          AOT_RUN_ID: ${{ inputs.aot_run_id }}
+        run: |
+          set -euo pipefail
+          python3 -I - "$HAP_PATH" "$RUNNER_TEMP/ohos-build-receipt.json" <<'PYTHON'
+          import hashlib, json, os, pathlib, sys, zipfile
+          hap, receipt = map(pathlib.Path, sys.argv[1:])
+          required = ("libapp.so", "libflutter.so", "libdsh_host.so", "libnode.so",
+                      "libdsh_flock.so", "libdsh_require_builtin.so", "libsqlite3.so",
+                      "libdsh_image_codec.so")
+          members = {}
+          with zipfile.ZipFile(hap) as z:
+              for name in required:
+                  member = "libs/arm64-v8a/" + name
+                  if z.namelist().count(member) != 1:
+                      raise ValueError("expected unique native library: " + name)
+                  info = z.getinfo(member)
+                  with z.open(member) as f:
+                      header = f.read(20)
+                  if (len(header) != 20 or header[:6] != b"\x7fELF\x02\x01"
+                      or int.from_bytes(header[18:20], "little") != 183):
+                      raise ValueError("not AArch64 ELF64: " + name)
+                  members[name] = {"bytes": info.file_size, "aarch64_elf64": True}
+              if z.namelist().count("resources/rawfile/dsh-runtime/runtime.zip") != 1:
+                  raise ValueError("missing or duplicate runtime archive")
+          with hap.open("rb") as f:
+              digest = hashlib.file_digest(f, "sha256").hexdigest()
+          document = {
+              "source_sha": os.environ["TARGET_SHA"],
+              "workflow_sha": os.environ["GITHUB_SHA"],
+              "aot_run_id": os.environ["AOT_RUN_ID"],
+              "runner_run_id": os.environ["GITHUB_RUN_ID"],
+              "sdk_sha256": os.environ["OHOS_SDK_SHA256"],
+              "bootstrap_sha256": os.environ["NATIVE_BOOTSTRAP_SHA256"],
+              "hap_bytes": hap.stat().st_size, "hap_sha256": digest,
+              "native_members": members, "original_package_and_audit_succeeded": True,
+              "artifact": "build receipt only; unsigned no-pack HAP not uploaded",
+              "device_or_document_picker_executed": False
+          }
+          receipt.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+          print(receipt.read_text(encoding="utf-8"))
+          PYTHON
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dsh-go-ohos-${{ needs.resolve.outputs.sha }}-unsigned-nopack-hap
-          path: ${{ steps.build.outputs.hap }}
+          name: dsh-go-ohos-${{ needs.resolve.outputs.sha }}-build-only-receipt
+          path: ${{ runner.temp }}/ohos-build-receipt.json
           if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
+          retention-days: 7
