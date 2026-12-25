@@ -1,0 +1,99 @@
+name: Issue 2046 native iOS gesture proof
+# Intentionally isolated owner test branch only. The new workflow does not need
+# to land on the default branch, and other existing workflows remain untouched.
+on:
+  push:
+    branches: ['test/platform-2046-ios-20261225']
+permissions:
+  contents: read
+concurrency:
+  group: issue-2046-native-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  native:
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-2046-ios-20261225'
+    runs-on: macos-26
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - subject: baseline
+            sha: da15c4d81b3c56b58c070838898fcb7a3df33d73
+          - subject: fixed
+            sha: b45f5b4aa7745f17c93fec04972c5cb647b82a4f
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      FLUTTER_VERSION: 3.47.7
+      FLUTTER_SHA256: dd9da574c3168460550117eb0e8dd0313ae934fabf64a82a6d557fff5fd1422e
+    steps:
+      - name: Check out the test-only branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned v7.0.1 from repository
+        with:
+          path: fixture
+          persist-credentials: false
+      - name: Check out the exact historical subject
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: nonename1138/dsh-Go
+          ref: ${{ matrix.sha }}
+          path: subject
+          persist-credentials: false
+      - name: Install the existing pinned Flutter toolchain
+        run: |
+          set -euo pipefail
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          archive="flutter_macos_arm64_${FLUTTER_VERSION}-stable.zip"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$archive" "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive"
+          printf '%s  %s\n' "$FLUTTER_SHA256" "$RUNNER_TEMP/$archive" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/$archive" -x 'flutter/bin/cache/artifacts/engine/android-*/*' -d "$RUNNER_TEMP"
+          rm -f "$RUNNER_TEMP/$archive"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          ruby -rxcodeproj -e 'puts Xcodeproj::VERSION'
+      - name: Run actual native XCTest drags on the simulator
+        env:
+          SUBJECT_SHA: ${{ matrix.sha }}
+          SUBJECT_KIND: ${{ matrix.subject }}
+        run: |
+          bash fixture/tooling/platform-regression/2046-ios/run-native.sh subject "$SUBJECT_SHA" fixture/tooling/platform-regression/2046-ios "$RUNNER_TEMP/2046-evidence" "$SUBJECT_KIND"
+      - name: Preserve test evidence only (no app binaries or secrets)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned v4.6.2
+        with:
+          name: issue-2046-native-${{ matrix.subject }}
+          path: |
+            ${{ runner.temp }}/2046-evidence/*.txt
+            ${{ runner.temp }}/2046-evidence/*.log
+            ${{ runner.temp }}/2046-evidence/*.json
+            ${{ runner.temp }}/2046-evidence/*.jsonl
+            ${{ runner.temp }}/2046-evidence/native.xcresult
+            ${{ runner.temp }}/2046-evidence/attachments
+          if-no-files-found: warn
+          retention-days: 3
+  compare:
+    needs: native
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-2046-ios-20261225'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch the two native result artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # pinned v8.0.2 from repository
+        with:
+          pattern: issue-2046-native-*
+          path: evidence
+      - name: Verify same fixture, exact historical subjects and distinct native verdicts
+        run: |
+          set -euo pipefail
+          base=evidence/issue-2046-native-baseline
+          fixed=evidence/issue-2046-native-fixed
+          cmp "$base/fixture-sha256.txt" "$fixed/fixture-sha256.txt"
+          test "$(cat "$base/source-commit.txt")" = da15c4d81b3c56b58c070838898fcb7a3df33d73
+          test "$(cat "$fixed/source-commit.txt")" = b45f5b4aa7745f17c93fec04972c5cb647b82a4f
+          python3 - "$base/verdict.json" "$fixed/verdict.json" <<'PY'
+          import json,sys
+          base,fixed=[json.load(open(p)) for p in sys.argv[1:]]
+          assert base['conclusion']=='specific native red reproduced'
+          assert fixed['conclusion']=='native green verified'
+          print('Same fixture; both native baseline conflicts reproduced, both fixed cases and controls passed.')
+          PY
