@@ -8,14 +8,16 @@
 // Failures become annotations, which can be read without signing in to GitHub. So does a
 // small copy of the screenshot, since the artifact can't be.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, release, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { startFakeModel } from './model.mjs';
+import { adapterSha, fixtureFiles, messagesProblem, sourceRefs, startMessagesProgressModel, waitForPeerClose } from './messages-progress.mjs';
 
 const { values } = parseArgs({ options: Object.fromEntries(
-  ['simulator', 'app', 'mode', 'shot'].map((name) => [name, { type: 'string' }])) });
+  ['simulator', 'app', 'mode', 'shot', 'messages-expect', 'messages-receipt'].map((name) => [name, { type: 'string' }])) });
 const bundleId = 'io.github.ccch1mneyyy.dshgo';
 const clean = (text) => String(text).replace(/([?&]token=)[^\s&]+/g, '$1<redacted>')
   .replace(/%/g, '%25').replace(/\r?\n/g, '%0A');
@@ -152,6 +154,50 @@ function engineProblem(steps) {
   return failed ? `The app check failed: ${failed[0]}.` : null;
 }
 
+const messagesMode = values.mode === 'messages-progress';
+const messagesExpected = values['messages-expect'] ?? 'fixed';
+const adapterPath = 'node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js';
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+async function fileSha(path) {
+  const hash = createHash('sha256');
+  for await (const bytes of createReadStream(path)) hash.update(bytes);
+  return hash.digest('hex');
+}
+let messagesIdentity = null;
+if (messagesMode) {
+  if (!Object.hasOwn(adapterSha, messagesExpected)) throw Error('messages-expect must be baseline or fixed');
+  if (!values['messages-receipt']) throw Error('A machine-readable --messages-receipt path is required');
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+  const repo = git('rev-parse', '--show-toplevel');
+  const sourceRef = sourceRefs[messagesExpected];
+  const head = git('rev-parse', 'HEAD');
+  if (head !== sourceRef) throw Error('Checkout must be the exact historical source ref, with only the test overlay staged');
+  const sourceTree = git('rev-parse', 'HEAD^{tree}');
+  const delta = git('diff', '--name-only', sourceRef).split('\n').filter(Boolean);
+  if (delta.length !== fixtureFiles.length || delta.some(file => !fixtureFiles.includes(file))) {
+    throw Error('Expected exactly the seven staged fixture files and no production delta from historical source');
+  }
+  const fixtureHashes = Object.fromEntries(fixtureFiles.map(file => [file, sha(readFileSync(join(repo, file)))]));
+  const sim = Object.entries(JSON.parse(simctl('list', 'devices', 'booted', '--json')).devices)
+    .flatMap(([runtime, list]) => list.map(device => ({ runtime, device })))
+    .find(({ device }) => device.udid === values.simulator && device.state === 'Booted');
+  if (!sim) throw Error('Selected simulator must be booted');
+  messagesIdentity = { sourceRef, head, sourceTree, fixtureHashes, simulator: { runtime: sim.runtime,
+    model: sim.device.name, hostArch: process.arch, hostKernel: release(),
+    appArch: execFileSync('xcrun', ['lipo', '-archs', join(values.app, 'Runner')], { encoding: 'utf8' }).trim() } };
+  const archive = join(values.app, 'dsh-runtime', 'runtime.zip');
+  // Assert the exact historical adapter before running; no stale prepared engine.
+  const bytes = execFileSync('unzip', ['-p', archive, 'files/' + adapterPath], { maxBuffer: 8 * 1024 * 1024 });
+  const archiveAdapterSha = sha(bytes);
+  if (archiveAdapterSha !== adapterSha[messagesExpected]) throw Error('Wrong embedded DeepSeek adapter revision');
+  messagesIdentity.archiveSha = await fileSha(archive);
+  messagesIdentity.archiveAdapterSha = archiveAdapterSha;
+  let existing = false;
+  try {
+    existing = Boolean(simctl('get_app_container', values.simulator, bundleId, 'data').trim());
+  } catch { /* new disposable simulator */ }
+  if (existing) throw Error('Use a fresh disposable simulator; existing app profile preserved');
+}
 simctl('install', values.simulator, values.app);
 
 if (values.mode === 'launch') {
@@ -195,12 +241,13 @@ if (values.mode === 'launch') {
 }
 
 // The app writes one JSON line per step, into a container an earlier build may have used.
-const appTemp = join(simctl('get_app_container', values.simulator, bundleId, 'data').trim(), 'tmp');
+const appData = simctl('get_app_container', values.simulator, bundleId, 'data').trim();
+const appTemp = join(appData, 'tmp');
 mkdirSync(appTemp, { recursive: true });
 const reports = join(appTemp, 'dsh-app-check.jsonl');
-const modelConfig = join(appTemp, 'dsh-app-check-model-url');
+const modelConfig = join(appTemp, messagesMode ? 'dsh-app-check-messages-url' : 'dsh-app-check-model-url');
 rmSync(reports, { force: true });
-const model = await startFakeModel('.');
+const model = messagesMode ? await startMessagesProgressModel() : await startFakeModel('.');
 writeFileSync(modelConfig, model.baseURL);
 const pid = launch();
 console.log(`launched as ${pid}`);
@@ -238,18 +285,37 @@ while (!last) {
 }
 
 const summary = steps.filter((step) => step.step !== 'failed').map((step) => JSON.stringify(step)).join('\n');
-const problem = last.step === 'done' ? engineProblem(steps) : `${last.error ?? ''} ${last.stack ?? ''}`;
+if (messagesMode) await waitForPeerClose(model.requests);
+let problem = last.step === 'done' ?
+  (messagesMode ? messagesProblem(steps, model.requests, messagesExpected) : engineProblem(steps)) :
+  `${last.error ?? ''} ${last.stack ?? ''}`;
+if (messagesMode) {
+  const installed = join(appData, 'Library', 'Application Support', 'dsh-runtime', 'tree', adapterPath);
+  messagesIdentity.installedAdapterSha = existsSync(installed) ? sha(readFileSync(installed)) : null;
+  if (messagesIdentity.installedAdapterSha !== adapterSha[messagesExpected]) {
+    problem ??= 'Installed DeepSeek adapter does not match the verified archive';
+  }
+  notice('synthetic Messages requests', JSON.stringify(model.requests));
+  if (!problem) notice('verified Messages adapter', adapterSha[messagesExpected]);
+}
 const passed = problem === null && crashes().length === 0;
+if (messagesMode) {
+  // Only synthetic facts, not host URL/auth, requests, raw error bodies or logs.
+  writeFileSync(values['messages-receipt'], JSON.stringify({ expected: messagesExpected, ...messagesIdentity,
+    steps: steps.filter(step => step.step !== 'failed'), requests: model.requests,
+    passed, failure: passed ? null : 'see synthetic simulator gate/CI status' }, null, 2) + '\n');
+}
 if (passed) {
   notice('engine in the app', summary);
 } else {
   fail('engine in the app', problem ?? 'The app produced a crash report.');
   if (summary) notice('engine in the app, as far as it got', summary);
-  notice('fake model requests', JSON.stringify(model.requests.map(({ scenario, requestedTool, toolResults }) =>
+  if (!messagesMode) notice('fake model requests', JSON.stringify(model.requests.map(({ scenario, requestedTool, toolResults }) =>
     ({ scenario, requestedTool, toolResults }))));
-  explain(pid);
+  if (!messagesMode) explain(pid);
 }
 quietly(() => simctl('terminate', values.simulator, bundleId));
 rmSync(modelConfig, { force: true });
 await model.close();
+if (messagesMode) quietly(() => simctl('uninstall', values.simulator, bundleId));
 process.exit(passed ? 0 : 1);

@@ -11,6 +11,8 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'ios_messages_progress_fixture.dart';
+
 const _runtime = MethodChannel('dsh/runtime');
 const _events = EventChannel('dsh/runtime/events');
 
@@ -315,13 +317,55 @@ Future<void> _check() async {
   await _report('events', {'seen': seen.toList()..sort()});
 }
 
+Future<void> _checkMessages(String modelUrl) async {
+  final uri = Uri.parse(modelUrl);
+  if (!Platform.isIOS ||
+      uri.scheme != 'http' || uri.host != '127.0.0.1' || !uri.hasPort ||
+      uri.userInfo.isNotEmpty || uri.path != '/v1' || uri.hasQuery || uri.hasFragment) {
+    throw StateError('Messages smoke requires an iOS simulator and an explicit loopback peer');
+  }
+  final root = await _answer('guestRoot', _runtime.invokeMethod<String>('guestRoot'));
+  if (root == null || !root.startsWith('/')) throw StateError('Missing guest root');
+  final before = await _status();
+  // Refuse reuse of settings, credentials or installed files from another app check.
+  if (before['phase'] != 'notInstalled') throw StateError('Messages smoke requires a newly installed test app');
+  await _answer('install', _runtime.invokeMethod<void>('install'), const Duration(minutes: 10));
+  final installed = await _status();
+  await _report('messages install', {'phase': installed['phase']});
+  await _start('messages start');
+  final running = await _until('messages start', (phase) => phase == 'running', const Duration(minutes: 4));
+  await _report('messages start', {
+    'phase': running['phase'],
+    'mode': running['currentExecutionMode'],
+    'dshVersion': running['dshVersion'],
+    'bundledVersion': running['bundledVersion'],
+    'nodeVersion': running['nodeVersion'],
+  });
+  final client = await DshClient.connect(
+    baseUri: Uri.parse(running['baseUrl']! as String), token: running['token']! as String,
+  );
+  try {
+    await runMessagesProgress(client, '$root/root/workspace', modelUrl, _report);
+  } finally {
+    await client.close();
+  }
+  await _answer('stop', _runtime.invokeMethod<void>('stop'));
+  final stopped = await _until('messages stop', (phase) => phase == 'installed', const Duration(minutes: 1));
+  await _report('messages stop', {'phase': stopped['phase']});
+}
+
 Future<void> main() async {
   // First, so that silence later can't be mistaken for Dart never having run.
   await _report('main', {});
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const SizedBox.shrink());
   try {
-    await _check();
+    final messagesUrl = File('${_reports.parent.path}/dsh-app-check-messages-url');
+    if (await messagesUrl.exists()) {
+      await _checkMessages((await messagesUrl.readAsString()).trim());
+    } else {
+      await _check();
+    }
     await _report('done', {});
   } catch (error, stack) {
     final safeError = '$error'.replaceAllMapped(

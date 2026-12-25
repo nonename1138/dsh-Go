@@ -1,0 +1,147 @@
+name: Issue 4399 actual embedded iOS app Messages regression
+# New test-only workflow: a single owner-authorized push on this exact branch.
+# No default-branch changes, no PR, no tag/release/deploy jobs.
+on:
+  push:
+    branches: ['test/platform-4399-ios-messages-20261225']
+permissions:
+  contents: read
+concurrency:
+  group: issue-4399-ios-messages-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  native:
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-4399-ios-messages-20261225'
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - subject: baseline
+            sha: 9a2c6fe1f1323c2e1cf013cd44e453a0ef8190f2
+          - subject: fixed
+            sha: 8f0355961bdecc7c1d79d77719fc5acdceb8cf0b
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      FLUTTER_VERSION: 3.47.7
+      FLUTTER_SHA256: dd9da574c3168460550117eb0e8dd0313ae934fabf64a82a6d557fff5fd1422e
+    steps:
+      - name: Check out the identical test-only fixture
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # repository v7.0.1 pin
+        with:
+          path: fixture
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /app/integration_test/ios_engine_check.dart
+            /app/integration_test/ios_messages_progress_fixture.dart
+            /app/integration_test/messages_progress_linux_contract.dart
+            /tooling/ios/engine-smoke/app-check.mjs
+            /tooling/ios/engine-smoke/messages-progress.mjs
+            /tooling/ios/engine-smoke/messages-progress.test.mjs
+            /tooling/ios/engine-smoke/messages-progress.md
+            /tooling/platform-regression/4399-ios/
+            /.github/workflows/platform-4399-ios-messages.yml
+      - name: Verify that the fixture branch contains test-only changes
+        run: |
+          set -euo pipefail
+          test "$(git -C fixture rev-parse HEAD^)" = 8f0355961bdecc7c1d79d77719fc5acdceb8cf0b
+          git -C fixture diff --name-only HEAD^ HEAD > "$RUNNER_TEMP/fixture-paths.txt"
+          python3 - "$RUNNER_TEMP/fixture-paths.txt" <<'PY'
+          import sys
+          paths=set(open(sys.argv[1]).read().splitlines())
+          expected={
+            '.github/workflows/platform-4399-ios-messages.yml',
+            'app/integration_test/ios_engine_check.dart',
+            'app/integration_test/ios_messages_progress_fixture.dart',
+            'app/integration_test/messages_progress_linux_contract.dart',
+            'tooling/ios/engine-smoke/app-check.mjs',
+            'tooling/ios/engine-smoke/messages-progress.mjs',
+            'tooling/ios/engine-smoke/messages-progress.test.mjs',
+            'tooling/ios/engine-smoke/messages-progress.md',
+            'tooling/platform-regression/4399-ios/README.md',
+            'tooling/platform-regression/4399-ios/run-app.sh',
+            'tooling/platform-regression/4399-ios/compare-receipts.mjs',
+            'tooling/platform-regression/4399-ios/test-compare-receipts.mjs',
+          }
+          assert paths==expected,(sorted(paths),sorted(expected))
+          PY
+      - name: Check out the exact historical subject
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: nonename1138/dsh-Go
+          ref: ${{ matrix.sha }}
+          path: subject
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/app/test/**/goldens/*.png
+      - name: Install the existing pinned Flutter toolchain
+        run: |
+          set -euo pipefail
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          archive="flutter_macos_arm64_${FLUTTER_VERSION}-stable.zip"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$archive" "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive"
+          printf '%s  %s\n' "$FLUTTER_SHA256" "$RUNNER_TEMP/$archive" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/$archive" -x 'flutter/bin/cache/artifacts/engine/android-*/*' -d "$RUNNER_TEMP"
+          rm -f "$RUNNER_TEMP/$archive"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Build and run the actual embedded simulator app via the SDK
+        env:
+          SUBJECT_SHA: ${{ matrix.sha }}
+          SUBJECT_KIND: ${{ matrix.subject }}
+        run: |
+          bash fixture/tooling/platform-regression/4399-ios/run-app.sh subject "$SUBJECT_SHA" fixture "$RUNNER_TEMP/4399-evidence" "$SUBJECT_KIND"
+      - name: Retain test receipts and logs, not app binaries
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # repository v4.6.2 pin
+        with:
+          name: issue-4399-ios-messages-${{ matrix.subject }}
+          path: |
+            ${{ runner.temp }}/4399-evidence/*.txt
+            ${{ runner.temp }}/4399-evidence/*.json
+            ${{ runner.temp }}/4399-evidence/*.log
+          retention-days: 3
+          if-no-files-found: warn
+  compare:
+    needs: native
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-4399-ios-messages-20261225'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the exact fixture for verifying the paired receipts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /app/integration_test/ios_engine_check.dart
+            /app/integration_test/ios_messages_progress_fixture.dart
+            /app/integration_test/messages_progress_linux_contract.dart
+            /tooling/ios/engine-smoke/app-check.mjs
+            /tooling/ios/engine-smoke/messages-progress.mjs
+            /tooling/ios/engine-smoke/messages-progress.test.mjs
+            /tooling/ios/engine-smoke/messages-progress.md
+            /tooling/platform-regression/4399-ios/
+      - name: Fetch the two native app test artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # repository v8.0.2 pin
+        with:
+          pattern: issue-4399-ios-messages-*
+          path: evidence
+      - name: Verify exact archive, installed adapter, same fixture and actual SDK outcomes
+        run: |
+          set -euo pipefail
+          base=evidence/issue-4399-ios-messages-baseline
+          fixed=evidence/issue-4399-ios-messages-fixed
+          cmp "$base/fixture-sha256.txt" "$fixed/fixture-sha256.txt"
+          node tooling/platform-regression/4399-ios/compare-receipts.mjs "$base" "$fixed" | tee paired-verdict.json
+      - name: Keep the paired verdict
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: issue-4399-ios-messages-paired-verdict
+          path: paired-verdict.json
+          retention-days: 3
