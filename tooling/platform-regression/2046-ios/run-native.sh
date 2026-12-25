@@ -5,7 +5,7 @@ subject="$1"; expected="$2"; fixture="$(cd "$3" && pwd)"; out="$4"; kind="$5"
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 cd "$subject"
 test "$(git rev-parse HEAD)" = "$expected"
-git status --porcelain --untracked-files=no | tee "$out/source-status-before.txt"
+git status --porcelain --untracked-files=all | tee "$out/source-status-before.txt"
 test ! -s "$out/source-status-before.txt"
 git rev-parse HEAD | tee "$out/source-commit.txt"
 git rev-parse HEAD^{tree} | tee "$out/source-tree.txt"
@@ -18,6 +18,11 @@ esac
 sw_vers | tee "$out/macos.txt"
 xcodebuild -version | tee "$out/xcode.txt"
 flutter --version | tee "$out/flutter.txt"
+flutter --version --machine > "$out/flutter-machine.json"
+ruby -rxcodeproj -e 'puts Xcodeproj::VERSION' > "$out/xcodeproj-version.txt"
+test "$(cat "$out/xcodeproj-version.txt")" = 1.28.1
+test "$(uname -m)" = x86_64
+test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = 26.5
 cp "$fixture/gesture_2046_main.dart" app/test/ios_tour/
 python3 app/tool/l10n_merge.py --no-gen
 cd app
@@ -25,17 +30,61 @@ flutter pub get --enforce-lockfile
 flutter gen-l10n
 flutter analyze test/ios_tour/gesture_2046_main.dart 2>&1 | tee "$out/dart-analyze.log"
 # Existing official no-engine simulator tour build path; this is not a release.
+test ! -f ios/Engine/.ready
+export FLUTTER_XCODE_ARCHS=x86_64
 bash ../tooling/ios/build.sh --simulator --debug -t test/ios_tour/gesture_2046_main.dart 2>&1 | tee "$out/build.log"
+test ! -f build/ios/iphonesimulator/Runner.app/dsh-runtime/runtime.zip
 mkdir -p ios/Gesture2046UITests
 cp "$fixture/Gesture2046Tests.swift" ios/Gesture2046UITests/
 ruby "$fixture/add-ui-target.rb" ios/Runner.xcodeproj
-sim="$(python3 ../tooling/ios/engine-smoke/pick-simulator.py)"
+# Pin the exact runtime and phone model for BOTH Intel subjects; no fallback
+# to an unlike simulator or ARM64 runner. This is the same device profile as v1.
 xcrun simctl list devices available -j > "$out/available-simulators.json"
-printf '%s\n' "$sim" > "$out/simulator.txt"
 xcrun simctl list runtimes -j > "$out/simulator-runtimes.json"
+sim="$(python3 - "$out" <<'PY'
+from pathlib import Path
+import json,sys
+out=Path(sys.argv[1]); devices=json.loads((out/'available-simulators.json').read_text())['devices']
+runtime='com.apple.CoreSimulator.SimRuntime.iOS-26-5'; model='iPhone 17 Pro'; dtype='com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro'
+matching=[d for d in devices.get(runtime,[]) if d.get('isAvailable') and d.get('name')==model and d.get('deviceTypeIdentifier')==dtype]
+if not matching: raise SystemExit('Exact paired Intel simulator profile unavailable')
+print(sorted(d['udid'] for d in matching)[0])
+PY
+)"
+printf '%s\n' "$sim" > "$out/simulator.txt"
+xcrun lipo -archs build/ios/iphonesimulator/Runner.app/Runner > "$out/app-arch.txt"
+xcrun --sdk iphonesimulator --show-sdk-version > "$out/sdk-version.txt"
+uname -m > "$out/host-arch.txt"
+python3 - "$out" <<'PY'
+from pathlib import Path
+import json,sys
+out=Path(sys.argv[1]); read=lambda n:(out/n).read_text().strip()
+f=json.loads((out/'flutter-machine.json').read_text())
+assert read('host-arch.txt')==read('app-arch.txt')=='x86_64'
+assert read('xcode.txt')=='Xcode 26.6\nBuild version 17F113' and read('sdk-version.txt')=='26.5'
+assert f['frameworkVersion']=='3.47.7' and f['frameworkRevision']=='abaf9c523780a608bd46686fd5e53740a07077f8' and f['dartSdkVersion']=='3.13.5'
+runtimes=json.loads((out/'simulator-runtimes.json').read_text())['runtimes']
+runtime=next(r for r in runtimes if r['identifier']=='com.apple.CoreSimulator.SimRuntime.iOS-26-5')
+assert runtime['isAvailable'] and runtime['version']=='26.5' and runtime['buildversion']=='23F77' and 'x86_64' in runtime['supportedArchitectures']
+selected=json.loads((out/'available-simulators.json').read_text())['devices'][runtime['identifier']]
+device=next(d for d in selected if d['udid']==read('simulator.txt'))
+assert device['isAvailable'] and device['name']=='iPhone 17 Pro' and device['deviceTypeIdentifier']=='com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro'
+identity={'hostArch':read('host-arch.txt'),'appArch':read('app-arch.txt'),'macos':read('macos.txt'),'xcode':read('xcode.txt'),'sdk':read('sdk-version.txt'),'runtime':runtime['identifier'],'runtimeBuild':runtime['buildversion'],'runtimeVersion':runtime['version'],'model':device['name'],'deviceType':device['deviceTypeIdentifier'],'flutter':f['frameworkVersion'],'frameworkRevision':f['frameworkRevision'],'dart':f['dartSdkVersion'],'xcodeproj':read('xcodeproj-version.txt')}
+(out/'platform-identity.json').write_text(json.dumps(identity,sort_keys=True,indent=2)+'\n')
+PY
+# Inspect Xcode's REAL resolved settings, not only raw PBX project values.
+# Deliberately before XCTest execution: no empty output bundle, wrong loader,
+# architecture mismatch or incorrect test target can count as a regression.
+resolved="$RUNNER_TEMP/2046-resolved-ui-test-settings.json"
+xcodebuild -project ios/Runner.xcodeproj -target Gesture2046UITests -configuration Debug \
+  -sdk iphonesimulator -showBuildSettings -json ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO > "$resolved"
+python3 "$fixture/verify-test-build-settings.py" "$resolved" "$out/native-product.json"
 xcrun simctl bootstatus "$sim" -b
 # Start with exactly one clean installation of this synthetic test app in a
 # fresh hosted runner. No user device or application content is addressed.
+if xcrun simctl get_app_container "$sim" io.github.ccch1mneyyy.dshgo data >/dev/null 2>&1; then
+  echo "Unexpected pre-existing app profile; preserved" >&2; exit 1
+fi
 xcrun simctl install "$sim" build/ios/iphonesimulator/Runner.app
 container="$(xcrun simctl get_app_container "$sim" io.github.ccch1mneyyy.dshgo data)"
 test ! -e "$container/tmp/dsh-2046-native-pointer.jsonl"
@@ -43,7 +92,7 @@ set +e
 xcodebuild test -workspace ios/Runner.xcworkspace -scheme Gesture2046UITests \
   -configuration Debug -destination "id=$sim" -only-testing:Gesture2046UITests \
   -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
-  -resultBundlePath "$out/native.xcresult" CODE_SIGNING_ALLOWED=NO \
+  -resultBundlePath "$out/native.xcresult" CODE_SIGNING_ALLOWED=NO ARCHS=x86_64 \
   "FLUTTER_TARGET=$PWD/test/ios_tour/gesture_2046_main.dart" 2>&1 | tee "$out/native.log"
 status=${PIPESTATUS[0]}
 set -e
