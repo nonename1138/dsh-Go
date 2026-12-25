@@ -30,7 +30,9 @@ PY
 sim="$(cat "$out/simulator.txt")"
 # Actual baseline boot took 4m41s; bound at 6min, before costly downloads/build.
 run --name simulator-boot --cap 360 -- xcrun simctl bootstatus "$sim" -b
-run --name verify-booted --cap 30 --stdout "$out/booted-simulators.json" --stderr "$out/verify-booted.stderr.log" -- xcrun simctl list devices booted -j
+# Actual v3 Intel pair finished boot but the separate query emitted no bytes before 30s.
+# Bound one unchanged identity check at 90s within the same 45m/50m deadlines.
+run --name verify-booted --cap 90 --stdout "$out/booted-simulators.json" --stderr "$out/verify-booted.stderr.log" -- xcrun simctl list devices booted -j
 python3 - "$out" <<'PY'
 from pathlib import Path
 import json,sys

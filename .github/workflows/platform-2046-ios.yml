@@ -1,9 +1,9 @@
-name: Issue 2046 native iOS gesture proof v3 (one Intel build)
+name: Issue 2046 native iOS gesture proof v4 (final bounded Intel pair)
 # Intentionally isolated owner test branch only. The new workflow does not need
 # to land on the default branch, and other existing workflows remain untouched.
 on:
   push:
-    branches: ['test/platform-2046-ios-single-build-v3-20261225']
+    branches: ['test/platform-2046-ios-verify-cap-v4-20261225']
 permissions:
   contents: read
 concurrency:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   native:
-    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-2046-ios-single-build-v3-20261225'
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-2046-ios-verify-cap-v4-20261225'
     runs-on: macos-26-intel
     timeout-minutes: 50
     strategy:
@@ -63,7 +63,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned v4.6.2
         with:
-          name: issue-2046-v3-intel-${{ matrix.subject }}
+          name: issue-2046-v4-intel-${{ matrix.subject }}
           path: |
             ${{ runner.temp }}/2046-evidence/*.txt
             ${{ runner.temp }}/2046-evidence/*.log
@@ -75,20 +75,20 @@ jobs:
           retention-days: 3
   compare:
     needs: native
-    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-2046-ios-single-build-v3-20261225'
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref_name == 'test/platform-2046-ios-verify-cap-v4-20261225'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Fetch the two native result artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # pinned v8.0.2 from repository
         with:
-          pattern: issue-2046-v3-intel-*
+          pattern: issue-2046-v4-intel-*
           path: evidence
       - name: Verify same fixture, exact historical subjects and distinct native verdicts
         run: |
           set -euo pipefail
-          base=evidence/issue-2046-v3-intel-baseline
-          fixed=evidence/issue-2046-v3-intel-fixed
+          base=evidence/issue-2046-v4-intel-baseline
+          fixed=evidence/issue-2046-v4-intel-fixed
           cmp "$base/fixture-sha256.txt" "$fixed/fixture-sha256.txt"
           cmp "$base/platform-identity.json" "$fixed/platform-identity.json"
           cmp "$base/native-product.json" "$fixed/native-product.json"
