@@ -1,0 +1,248 @@
+name: Isolated Android picker #3706 (KVM group v2)
+on:
+  push:
+    branches: [test/platform-android-picker-3706-v2]
+    paths: ['.github/workflows/retro-android-picker-3706.yml', 'ci/retro3706/**']
+permissions:
+  contents: read
+concurrency:
+  group: retro3706-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  picker:
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-android-picker-3706-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {variant: base, ref: da15c4d81b3c56b58c070838898fcb7a3df33d73, api: 33, image: 'system-images;android-33;default;x86_64'}
+          - {variant: fixed, ref: f5919cd7c7bb47929c96c0c248acafcb941ee20d, api: 33, image: 'system-images;android-33;default;x86_64'}
+    env:
+      DSH_MAVEN_MIRRORS: '0'
+      GRADLE_OPTS: '-Xmx2560m -XX:MaxMetaspaceSize=768m -Dorg.gradle.daemon=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.workers.max=2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: harness
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: nonename1138/dsh-Go
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+          path: source
+      - name: Confirm exact source and standard runner access
+        env:
+          EXPECTED: ${{ matrix.ref }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git -C source rev-parse HEAD | tee evidence/source.txt
+          git -C source rev-parse 'HEAD^{tree}' > evidence/source-tree.txt
+          git -C harness rev-parse HEAD > evidence/harness.txt
+          sha256sum source/app/pubspec.lock > evidence/pubspec-lock-sha256.txt
+          printf '%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}" > evidence/runner-image.txt
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED"
+          uname -sm | tee evidence/host.txt
+          df -h . | tee -a evidence/host.txt
+          test "$(uname -m)" = x86_64
+          # The owner explicitly approved only ordinary KVM group membership on
+          # this fresh standard hosted runner, as documented by GitHub. Device
+          # permissions, root ownership, and all app/security settings stay unchanged.
+      - name: Provision only the existing KVM group if needed
+        run: |
+          set -euo pipefail
+          blocked() { echo "BLOCKED: $*" | tee evidence/blocker.txt; exit 1; }
+          normalize_groups() { tr ' ' '\n' | awk 'NF {if ($0 !~ /^[0-9]+$/) exit 1; print}' | sort -nu | paste -sd, -; }
+          test -c /dev/kvm && test ! -L /dev/kvm || blocked 'expected real KVM character device absent'
+          test "$(stat -c %u /dev/kvm)" = 0 && test "$(stat -c %G /dev/kvm)" = kvm && test "$(stat -c %a /dev/kvm)" = 660 || blocked 'expected root:kvm mode 0660 device'
+          awk -F: '$1 ~ /^flags[[:space:]]*$/ {n=split($2,a,/[[:space:]]+/); for(i=1;i<=n;i++) if(a[i]=="vmx" || a[i]=="svm") ok=1} END {exit !ok}' /proc/cpuinfo || blocked 'CPU virtualization extensions not exposed'
+          device_before="$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)"
+          kvm_gid="$(getent group kvm | cut -d: -f3)"
+          [[ "$kvm_gid" =~ ^[0-9]+$ ]] && test "$kvm_gid" = "$(stat -c %g /dev/kvm)" || blocked 'dedicated group GID mismatch'
+          runner_user="$(id -un)"
+          runner_uid="$(id -u)"
+          runner_gid="$(id -g)"
+          test "$runner_user" = runner && test "$runner_uid" != 0 && test "$(id -ru)" = "$runner_uid" && test "$(id -rg)" = "$runner_gid" || blocked 'not the ordinary nonroot hosted runner account'
+          IFS=: read -r account _ account_uid account_gid _ _ _ < <(getent passwd "$runner_user")
+          test "$account" = "$runner_user" && test "$account_uid" = "$runner_uid" && test "$account_gid" = "$runner_gid" || blocked 'account UID/GID mismatch'
+          before="$(id -G | normalize_groups)"
+          database_before="$(id -G "$runner_user" | normalize_groups)"
+          test "$before" = "$database_before" || blocked 'unrelated stale or unexpected runner groups'
+          expected="$before"
+          provisioning=already_accessible
+          if ! { test -r /dev/kvm && test -w /dev/kvm; }; then
+            case ",$before," in *,"$kvm_gid",*) blocked 'already in kvm group but device denied';; esac
+            expected="$(printf '%s\n%s\n' "$(tr ',' '\n' <<<"$before")" "$kvm_gid" | sort -nu | paste -sd, -)"
+            # Standard passwordless hosted-runner admin capability; only this
+            # account, only existing dedicated kvm group, append-only.
+            /usr/bin/sudo -n -- /usr/sbin/usermod --append --groups kvm "$runner_user"
+            provisioning=added_only_kvm
+          fi
+          test "$(id -G "$runner_user" | normalize_groups)" = "$expected" || blocked 'group database contains unexpected change'
+          test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$device_before" || blocked 'device identity, owner, group or mode changed'
+          # sudo runs this subshell AS the same ordinary runner account,
+          # reinitializing its supplemental groups; never start an emulator as root.
+          /usr/bin/sudo -n -H -u "$runner_user" -- /bin/bash -s -- "$runner_uid" "$runner_gid" "$expected" "$device_before" <<'CHECK'
+          set -euo pipefail
+          test "$(id -u)" = "$1" && test "$(id -ru)" = "$1" && test "$1" != 0 || exit 1
+          test "$(id -g)" = "$2" && test "$(id -rg)" = "$2" || exit 1
+          actual="$(id -G | tr ' ' '\n' | sort -nu | paste -sd, -)"
+          test "$actual" = "$3"
+          test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$4"
+          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm || exit 1
+          CHECK
+          printf '%s\n' "provisioning=$provisioning" "runner_uid=$runner_uid" "runner_gid=$runner_gid" "original_groups=$before" "expected_groups=$expected" "device_identity_mode_unchanged=$device_before" | tee evidence/kvm-provisioning.txt
+          printf '%s\n' "KVM_RUNNER_USER=$runner_user" "KVM_RUNNER_UID=$runner_uid" "KVM_RUNNER_GID=$runner_gid" "KVM_EXPECTED_GROUPS=$expected" "KVM_DEVICE_BEFORE=$device_before" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.47.7'
+          cache: false
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - name: Install official emulator and exact system image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! test -x "$sdk"; then sdk="$(command -v sdkmanager)"; fi
+          # Standard runner SDK has preaccepted licenses. Do not script blanket consent.
+          "$sdk" --install emulator platform-tools "$IMAGE" </dev/null
+          # Acceleration check is done in the refreshed unprivileged emulator shell.
+          "$sdk" --list_installed > evidence/sdk-installed.txt
+          image_dir="$ANDROID_HOME/${IMAGE//;/\/}"
+          test -f "$image_dir/source.properties"
+          grep -E 'Pkg.Revision|AndroidVersion.ApiLevel|SystemImage.Abi' "$image_dir/source.properties" > evidence/system-image.txt
+          adb version > evidence/adb.txt
+          flutter --version > evidence/flutter.txt
+          java -version 2> evidence/java.txt
+          gradle --version > evidence/gradle.txt
+      - name: Build historical app with identical test-only Dart entrypoint
+        working-directory: source/app
+        run: |
+          set -euo pipefail
+          test ! -e lib/dev/retro_gallery_probe.dart
+          mkdir -p lib/dev
+          cp ../../harness/ci/retro3706/retro_gallery_probe.dart lib/dev/retro_gallery_probe.dart
+          sha256sum lib/dev/retro_gallery_probe.dart > ../../evidence/probe-sha256.txt
+          flutter pub get --enforce-lockfile
+          python3 tool/l10n_merge.py --no-gen
+          flutter gen-l10n
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
+          flutter build apk --debug --flavor x64 --target-platform android-x64 --target lib/dev/retro_gallery_probe.dart --no-pub
+          git diff --exit-code -- pubspec.lock pubspec.yaml lib/state/attachments.dart lib/media/gallery_picker.dart lib/ui/forum/forum_composer_sheet.dart
+          test -f build/app/outputs/flutter-apk/app-x64-debug.apk
+          sha256sum build/app/outputs/flutter-apk/app-x64-debug.apk > ../../evidence/apk-sha256.txt
+      - name: Boot normal Android emulator and execute actual picker probe
+        env:
+          IMAGE: ${{ matrix.image }}
+          API: ${{ matrix.api }}
+          VARIANT: ${{ matrix.variant }}
+          SOURCE: ${{ matrix.ref }}
+        run: |
+          set -euo pipefail
+          # No environment-wide sudo preserve; explicitly forward only the
+          # toolchain, fixture and identity arguments to an unprivileged child.
+          /usr/bin/sudo -n -H -u "$KVM_RUNNER_USER" -- /bin/bash -s -- "$KVM_RUNNER_UID" "$KVM_RUNNER_GID" "$KVM_EXPECTED_GROUPS" "$KVM_DEVICE_BEFORE" "$ANDROID_HOME" "$JAVA_HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$IMAGE" "$API" "$VARIANT" "$SOURCE" <<'SCOPED_RUNNER'
+          set -euo pipefail
+          expected_uid="$1"; expected_gid="$2"; expected_groups="$3"; expected_device="$4"; shift 4
+          export ANDROID_HOME="$1" ANDROID_SDK_ROOT="$1" JAVA_HOME="$2" RUNNER_TEMP="$3"
+          workspace="$4"; shift 4
+          IMAGE="$1"; API="$2"; VARIANT="$3"; SOURCE="$4"
+          cd "$workspace"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:/usr/bin:/bin"
+          export LC_ALL=C
+          blocked() { echo "BLOCKED: $*" | tee evidence/blocker.txt; exit 1; }
+          test "$(id -u)" = "$expected_uid" && test "$(id -ru)" = "$expected_uid" && test "$expected_uid" != 0 || blocked 'emulator shell is not original unprivileged UID'
+          test "$(id -g)" = "$expected_gid" && test "$(id -rg)" = "$expected_gid" || blocked 'emulator shell primary GID differs'
+          actual_groups="$(id -G | tr ' ' '\n' | sort -nu | paste -sd, -)"
+          test "$actual_groups" = "$expected_groups" || blocked 'emulator shell group set differs'
+          test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$expected_device" || blocked 'KVM device identity or mode differs'
+          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm || blocked 'unprivileged KVM access not established'
+          emu="$ANDROID_HOME/emulator/emulator"
+          test -x "$emu" && test ! -u "$emu" && test ! -g "$emu" || blocked 'normal non-setuid emulator executable required'
+          "$emu" -accel-check | tee evidence/accel.txt
+          grep -Eq '^KVM \(version [0-9]+\) is installed and usable\.?[[:space:]]*$' evidence/accel.txt || blocked 'official check did not confirm usable KVM'
+          printf '%s\n' "uid=$(id -u)" "gid=$(id -g)" "groups=$actual_groups" "device=$expected_device" > evidence/emulator-context.txt
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+          avdm="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          if ! test -x "$avdm"; then avdm="$(command -v avdmanager)"; fi
+          printf 'no\n' | "$avdm" create avd -n retro3706 -k "$IMAGE" --device pixel
+          "$emu" -avd retro3706 -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true' EXIT
+          # Verify the actual process only after exec of the canonical stock
+          # SDK launcher or one of its expected x86_64 QEMU executable paths.
+          emulator_dir="$(readlink -f "$ANDROID_HOME/emulator")"
+          canonical_launcher="$(readlink -f "$emu")"
+          stock_qemu="$emulator_dir/qemu/linux-x86_64/qemu-system-x86_64"
+          stock_headless="$stock_qemu-headless"
+          check_official_exe() {
+            local actual="$1" candidate
+            test -n "$actual" || return 1
+            for candidate in "$canonical_launcher" "$stock_qemu" "$stock_headless"; do
+              if test -f "$candidate" && test "$actual" = "$(readlink -f "$candidate")"; then
+                case "$actual" in "$emulator_dir"/*) test ! -u "$actual" && test ! -g "$actual"; return $?;; esac
+              fi
+            done
+            return 1
+          }
+          verify_emulator_process() {
+            local actual process_groups
+            actual="$(readlink -f "/proc/$pid/exe" || true)"
+            check_official_exe "$actual" || blocked 'not the expected actual SDK emulator executable'
+            test -r "/proc/$pid/status" || blocked 'normal launched emulator process exited'
+            awk -v uid="$expected_uid" -v gid="$expected_gid" '
+              /^Uid:/ {for(i=2;i<=5;i++) if($i!=uid) exit 1; uid_ok=1}
+              /^Gid:/ {for(i=2;i<=5;i++) if($i!=gid) exit 1; gid_ok=1}
+              /^CapEff:/ {if($2 !~ /^0+$/) exit 1; cap_ok=1}
+              END {if(!uid_ok || !gid_ok || !cap_ok) exit 1}
+            ' "/proc/$pid/status" || blocked 'launched emulator process identity differs'
+            process_groups="$({ awk '/^Groups:/ {for(i=2;i<=NF;i++) print $i}' "/proc/$pid/status"; printf '%s\n' "$expected_gid"; } | sort -nu | paste -sd, -)"
+            test "$process_groups" = "$expected_groups" || blocked 'launched emulator process group set differs'
+            printf '%s\n' "check=$1" "launched_executable=${actual#"$emulator_dir"/}" "launched_process_verified_uid=$expected_uid" "launched_process_verified_gid=$expected_gid" "launched_process_groups=$process_groups" >> evidence/emulator-context.txt
+          }
+          emulator_exe=
+          for ((attempt=0; attempt<50; attempt++)); do
+            kill -0 "$pid" 2>/dev/null || blocked 'normal launched emulator process exited'
+            process_exe="$(readlink -f "/proc/$pid/exe" || true)"
+            if check_official_exe "$process_exe"; then emulator_exe="$process_exe"; break; fi
+            sleep 0.2
+          done
+          test -n "$emulator_exe" || blocked 'launched child did not exec the normal SDK emulator'
+          verify_emulator_process after_exec
+          timeout 180 adb -s emulator-5554 wait-for-device
+          timeout 240 bash -c 'until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d "\r")" = "$API"
+          verify_emulator_process after_boot
+          test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$expected_device" || blocked 'KVM device identity or mode changed after boot'
+          apk=source/app/build/app/outputs/flutter-apk/app-x64-debug.apk
+          aapt="$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -type f -name aapt -print | sort -V | tail -1)"
+          test -x "$aapt"
+          badging="$("$aapt" dump badging "$apk")"
+          pkg="$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)"
+          activity="$(printf '%s\n' "$badging" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)"
+          test -n "$pkg" && test -n "$activity"
+          adb -s emulator-5554 install "$apk"
+          python3 harness/ci/retro3706/probe.py --serial emulator-5554 --package "$pkg" --activity "$activity" --variant "$VARIANT" --api "$API" --source "$SOURCE" --report evidence/result.json
+          SCOPED_RUNNER
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: retro3706-${{ matrix.variant }}-api${{ matrix.api }}
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: warn
