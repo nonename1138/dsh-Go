@@ -1,0 +1,86 @@
+diff --git a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/CompanionPhoneFix.kt b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/CompanionPhoneFix.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..6141141776ae38ac48d8995cec51dbcb8e703adc
+--- /dev/null
++++ b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/CompanionPhoneFix.kt
+@@ -0,0 +1,17 @@
++package io.github.ccch1mneyyy.dsh_app.phone
++
++/** An automatic permission-help launch is a presentation choice, never a grant.
++ * Only the local bridge carries a trusted window in its session id. A normal
++ * engine session cannot claim that window by choosing a similar string.
++ */
++internal object CompanionPhoneFix {
++    fun mayOpenSettings(kind: String, bridged: Boolean, sessionId: String?, registered: Boolean): Boolean {
++        if (kind != "a11y") return false
++        if (!bridged) return registered // Full-mode engine sessions have no window in their id.
++        val parts = sessionId?.split(':') ?: return false
++        // Only the room keeps its existing launch. Floating, notification and
++        // unrecognized origins receive the error and the existing tappable notice.
++        return parts.size == 4 && parts[0] == "companion" && parts[1] == "room" &&
++            parts[2].isNotBlank() && parts[3].isNotBlank()
++    }
++}
+diff --git a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneControl.kt b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneControl.kt
+index 961a3e124b69bc4bb91af29ad67712fc9f60009f..91ae58d4a2a4006aa9c554246aa490a3fead3ffc 100644
+--- a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneControl.kt
++++ b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneControl.kt
+@@ -391,8 +391,9 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
+             override fun existingReplayDriver(owner: PhoneTasks.Owner, app: PhoneAppIdentity): PhoneDriver? =
+                 background.existingReplayDriver(owner, app) { task.isCurrent(owner) }
+                     ?.let { observations.bind(it, owner) }
+-            // She is talking with the person right now: put the system page in front of them.
+-            override fun notifyFix(kind: String) = notifyFixFor(task, kind, open = companion() && kind == "a11y")
++            // Outside-room bridge runs report missing accessibility without switching the user's app.
++            override fun notifyFix(kind: String) = notifyFixFor(task, kind, open =
++                CompanionPhoneFix.mayOpenSettings(kind, bridged, sessionId, sessionId in companionSessions))
+         }
+         task.addListener { state -> onSessionTask(task, state) }
+         return PhoneCore(env, task, log, core.worker, skillTrace = skillTrace,
+diff --git a/app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/phone/CompanionPhoneFixTest.kt b/app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/phone/CompanionPhoneFixTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..295bf80a0fd0ee04bbceca9107c771204be20864
+--- /dev/null
++++ b/app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/phone/CompanionPhoneFixTest.kt
+@@ -0,0 +1,41 @@
++package io.github.ccch1mneyyy.dsh_app.phone
++
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class CompanionPhoneFixTest {
++    @Test fun externalBridgeWindowsDoNotLaunchSettings() {
++        for (window in listOf("floating", "notification")) {
++            for (registered in listOf(false, true)) {
++                assertFalse(CompanionPhoneFix.mayOpenSettings("a11y", true, "companion:$window:t:r", registered))
++            }
++        }
++    }
++
++    @Test fun ordinaryRoomKeepsItsExistingPermissionHelp() {
++        assertTrue(CompanionPhoneFix.mayOpenSettings("a11y", true, "companion:room:t:r", false))
++    }
++
++    @Test fun unrecognizedOrMalformedBridgeWindowsDoNotLaunchSettings() {
++        for (id in listOf(null, "", "companion", "companion:room", "companion:room:t", "companion:room::r",
++            "companion:room:t:", "companion:room: :r", "companion:room:t:r:extra", "companion:future:t:r")) {
++            assertFalse(CompanionPhoneFix.mayOpenSettings("a11y", true, id, false))
++        }
++    }
++
++    @Test fun aRawSessionNameCannotClaimCompanionPresentation() {
++        assertFalse(CompanionPhoneFix.mayOpenSettings("a11y", false, "companion:room:t:r", false))
++        assertFalse(CompanionPhoneFix.mayOpenSettings("a11y", false, "engine-session", false))
++        assertFalse(CompanionPhoneFix.mayOpenSettings("a11y", false, null, false))
++    }
++
++    @Test fun theActuallyRegisteredFullSessionKeepsItsExistingPresentation() {
++        assertTrue(CompanionPhoneFix.mayOpenSettings("a11y", false, "engine-session", true))
++    }
++
++    @Test fun otherNoticeKindsCannotLaunchAccessibilitySettings() {
++        assertFalse(CompanionPhoneFix.mayOpenSettings("storage", true, "companion:room:t:r", false))
++        assertFalse(CompanionPhoneFix.mayOpenSettings("storage", false, "engine-session", true))
++    }
++}
