@@ -1,0 +1,62 @@
+{
+  "environment": {
+    "aapt2": "2.20-15087165",
+    "abi": "x86_64",
+    "adb": "37.0.3-16887417",
+    "android": "13",
+    "androidEmulator": "37.3.10.0 build 16970787",
+    "apiLevel": 33,
+    "buildTools": "37.0.0",
+    "dart": "3.13.5",
+    "fingerprint": "Android/sdk_phone64_x86_64/emulator64_x86_64:13/TE1A.220922.034/10940250:userdebug/test-keys",
+    "flutter": "3.47.7",
+    "gradle": "9.3.1",
+    "imageRevision": 2,
+    "java": "Temurin 17.0.21.1+2",
+    "runner": "standard hosted Ubuntu 24",
+    "runnerImage": "20261129.29.1"
+  },
+  "harnessCommit": "d4593f2ad14b1772124e73ec08cca5e30a9f0725",
+  "harnessTree": "a1c0e3b4dab1ef0563b7acdfedb53a97c4f60b87",
+  "independentReadback": "exact checker rerun over both original hosted artifacts produced identical JSON to hosted pair receipt; not an independent second emulator run",
+  "issue": "https://github.com/ccch1mneyyy/dsh-Go/issues/3706",
+  "originalHostedArtifactIdentity": {
+    "baseline": {
+      "artifactId": "17852029367",
+      "builtApkSHA256": "2f18c0218f1aae822ec236275ff342ec0b2949976dcc66c14fcb2923f64b87d1",
+      "jobId": "160120935578",
+      "memberCount": 64,
+      "nonRootKvmVerifiedAtLaunchAndBoot": true,
+      "packagedManifestSHA256": "06d21b679460ae20b909ab295291489056622306f3531f2d5eb34cf1b36e0b52",
+      "pubspecLockSHA256": "f764a3f9627652b42ff96391201ed1d00d10d8d7b7674b25980d77efa3a1b6d1",
+      "resultSHA256": "37e790334dcb4294e29f69d337deb6439dd5076d8443fea0f27aa40575d4db8b",
+      "sha256": "5dbf489c796a1ce92dc064373aa9b026a7d80b1f9123963a32ecdec7f1778dab",
+      "sizeBytes": 40617,
+      "sourceCommit": "da15c4d81b3c56b58c070838898fcb7a3df33d73",
+      "sourceTree": "e3147fbf259c3d398ad486ff0bf521f64e7ab213"
+    },
+    "fixed": {
+      "artifactId": "17852621703",
+      "builtApkSHA256": "8fc8f86e8b91be4ae9225b0bc5e0deaa64d90612c6e9ee2c0960833d638a0e0a",
+      "jobId": "160120935892",
+      "memberCount": 68,
+      "nonRootKvmVerifiedAtLaunchAndBoot": true,
+      "packagedManifestSHA256": "06d21b679460ae20b909ab295291489056622306f3531f2d5eb34cf1b36e0b52",
+      "pubspecLockSHA256": "46221e85885007c00961e19ec57f064a365870ba1dfb1fe274e52df5509104a3",
+      "resultSHA256": "22081850be24a6e2d40a7d7ea392605a9d92c440080f7842aa1a33bfe742d611",
+      "sha256": "c525e5bece1f047289e17acced9eb59d71df57fe2aec6290e9013d2c7126ea10",
+      "sizeBytes": 41657,
+      "sourceCommit": "f5919cd7c7bb47929c96c0c248acafcb941ee20d",
+      "sourceTree": "87e90ee13e3f704cbcbbd13e6c892406ee18d536"
+    },
+    "pair": {
+      "artifactId": "17852591785",
+      "jobId": "160125624952",
+      "memberCount": 1,
+      "sha256": "5b9d0003f26ab7534809e2c995a860272c15656a6425e89777a549a27213ef37",
+      "sizeBytes": 981
+    }
+  },
+  "run": "https://github.com/nonename1138/dsh-Go/actions/runs/51793764634",
+  "scope": "Historical source subjects, test-only entrypoint exercising actual picker APIs on stock emulator; no OEM hardware, full editor workflow, real accounts, permission changes, or API36/37 runtime test. Selection verifies decoded synthetic image center color, not byte-identical PNGs. Filtered markers only, not full raw device logs/UI trees."
+}

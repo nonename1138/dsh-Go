@@ -1,0 +1,21 @@
+{
+  "status": "native_evidence_verified",
+  "variant": "fixed",
+  "source": "f5919cd7c7bb47929c96c0c248acafcb941ee20d",
+  "source_tree": "87e90ee13e3f704cbcbbd13e6c892406ee18d536",
+  "harness": "d4593f2ad14b1772124e73ec08cca5e30a9f0725",
+  "api": 33,
+  "abi": "x86_64",
+  "fingerprint": "Android/sdk_phone64_x86_64/emulator64_x86_64:13/TE1A.220922.034/10940250:userdebug/test-keys",
+  "package": "io.github.ccch1mneyyy.dsh_app",
+  "activity": "io.github.ccch1mneyyy.dsh_app.LauncherMist",
+  "target": "io.github.ccch1mneyyy.dsh_app.MainActivity",
+  "app_uid": 10126,
+  "app_action": "android.provider.action.PICK_IMAGES",
+  "packaged_manifest_sha256": "06d21b679460ae20b909ab295291489056622306f3531f2d5eb34cf1b36e0b52",
+  "installed_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.LauncherMist",
+  "route_count": 3,
+  "selection_count": 2,
+  "app_visual_contract_met": true,
+  "result_sha256": "22081850be24a6e2d40a7d7ea392605a9d92c440080f7842aa1a33bfe742d611"
+}

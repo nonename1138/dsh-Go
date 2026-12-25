@@ -1,0 +1,125 @@
+{
+  "source": "f5919cd7c7bb47929c96c0c248acafcb941ee20d",
+  "variant": "fixed",
+  "api": 33,
+  "expected_app_action": "android.provider.action.PICK_IMAGES",
+  "serial": "emulator-5554",
+  "package": "io.github.ccch1mneyyy.dsh_app",
+  "activity": "io.github.ccch1mneyyy.dsh_app.LauncherMist",
+  "target": "io.github.ccch1mneyyy.dsh_app.MainActivity",
+  "probe_contract": "native-picker-v6",
+  "route": [
+    {
+      "case": "multi",
+      "action": "android.provider.action.PICK_IMAGES",
+      "resolved_component": "com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity",
+      "native_start_uid": 10126,
+      "matching_start_count": 1,
+      "start_marker": "RETRO_PICKER|multi|start",
+      "visible_component": "com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity",
+      "launch": {
+        "index": 1,
+        "requested_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.LauncherMist",
+        "started_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.MainActivity",
+        "resumed_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.LauncherMist"
+      },
+      "cancel_result": {
+        "count": 0,
+        "colors": "none",
+        "result_marker": "RETRO_PICKER|multi|result|count=0|colors=none"
+      }
+    },
+    {
+      "case": "one",
+      "action": "android.provider.action.PICK_IMAGES",
+      "resolved_component": "com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity",
+      "native_start_uid": 10126,
+      "matching_start_count": 1,
+      "start_marker": "RETRO_PICKER|one|start",
+      "visible_component": "com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity",
+      "launch": {
+        "index": 2,
+        "requested_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.LauncherMist",
+        "started_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.MainActivity",
+        "resumed_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.LauncherMist"
+      },
+      "cancel_result": {
+        "count": 0,
+        "colors": "none",
+        "result_marker": "RETRO_PICKER|one|result|count=0|colors=none"
+      }
+    },
+    {
+      "case": "forum",
+      "action": "android.provider.action.PICK_IMAGES",
+      "resolved_component": "com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity",
+      "native_start_uid": 10126,
+      "matching_start_count": 1,
+      "start_marker": "RETRO_PICKER|forum|start",
+      "visible_component": "com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity",
+      "launch": {
+        "index": 3,
+        "requested_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.LauncherMist",
+        "started_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.MainActivity",
+        "resumed_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.LauncherMist"
+      },
+      "cancel_result": {
+        "count": 0,
+        "colors": "none",
+        "result_marker": "RETRO_PICKER|forum|result|count=0|colors=none"
+      }
+    }
+  ],
+  "selection": [
+    {
+      "case": "multi",
+      "action": "android.provider.action.PICK_IMAGES",
+      "resolved_component": "com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity",
+      "native_start_uid": 10126,
+      "matching_start_count": 1,
+      "start_marker": "RETRO_PICKER|multi|start",
+      "visible_component": "com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity",
+      "launch": {
+        "index": 4,
+        "requested_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.LauncherMist",
+        "started_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.MainActivity",
+        "resumed_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.LauncherMist"
+      },
+      "result": {
+        "count": 2,
+        "colors": "blue,red",
+        "result_marker": "RETRO_PICKER|multi|result|count=2|colors=blue,red"
+      }
+    },
+    {
+      "case": "one",
+      "action": "android.provider.action.PICK_IMAGES",
+      "resolved_component": "com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity",
+      "native_start_uid": 10126,
+      "matching_start_count": 1,
+      "start_marker": "RETRO_PICKER|one|start",
+      "visible_component": "com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity",
+      "launch": {
+        "index": 5,
+        "requested_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.LauncherMist",
+        "started_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.MainActivity",
+        "resumed_component": "io.github.ccch1mneyyy.dsh_app/io.github.ccch1mneyyy.dsh_app.LauncherMist"
+      },
+      "result": {
+        "count": 1,
+        "colors": "blue",
+        "result_marker": "RETRO_PICKER|one|result|count=1|colors=blue"
+      }
+    }
+  ],
+  "scope": "synthetic AOSP emulator; no OEM or permission changes",
+  "fingerprint": "Android/sdk_phone64_x86_64/emulator64_x86_64:13/TE1A.220922.034/10940250:userdebug/test-keys",
+  "abi": "x86_64",
+  "os_visual_picker_resolution": "com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity",
+  "app_uid": 10126,
+  "route_status": "verified",
+  "app_visual_contract_met": true,
+  "baseline_legacy_action_observed": false,
+  "selection_status": "verified",
+  "verdict": "verified"
+}
