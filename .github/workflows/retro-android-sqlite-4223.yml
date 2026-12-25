@@ -1,7 +1,7 @@
-name: Issue 4223 actual Android SQLite paired branch-tree check (same emulator)
+name: Issue 4223 actual Android SQLite paired branch-tree check R3 (same emulator)
 on:
   push:
-    branches: [test/platform-4223-android-sqlite-v1]
+    branches: [test/platform-4223-android-sqlite-v2]
     paths: ['.github/workflows/retro-android-sqlite-4223.yml', 'ci/retro3706/**', 'ci/retro4223/**']
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   paired:
-    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-4223-android-sqlite-v1'
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-4223-android-sqlite-v2'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:

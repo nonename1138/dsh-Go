@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrintSynchronously;
 import 'package:flutter/material.dart';
 
 import 'benchmark.dart';
@@ -51,8 +52,9 @@ class _PageState extends State<_Page> {
         'receipt too large for log marker',
       );
       debugPrintSynchronously('RETRO4223|result|$encoded');
-      if (mounted)
+      if (mounted) {
         setState(() => _status = 'Synthetic Android SQLite verified');
+      }
     } catch (error) {
       // Only the synthetic failure class; no raw exception, path or model data.
       debugPrintSynchronously('RETRO4223|failed|${error.runtimeType}');

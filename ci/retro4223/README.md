@@ -70,4 +70,21 @@ unsafe flags, additional groups, source edits, deployment, secrets, or
 third-party repository installation. The positive parent gate explicitly
 requires actual boot/process and both real native app results; a green job
 without evidence is not accepted. Neutral isolated owner branch only:
-`test/platform-4223-android-sqlite-v1`. Preparation only until independent audit/root approval. #3706 v5 proved actual stock emulator boot without proving APK install or picker behavior; no dispatch or Android benchmark is claimed here.
+`test/platform-4223-android-sqlite-v2`. Preparation only until independent audit/root approval. #3706 v5 proved actual stock emulator boot without proving APK install or picker behavior; no dispatch or Android benchmark is claimed here.
+
+
+## R3: correction of the actual test-entrypoint compile failure
+
+The actual R2 run [51793941569](https://github.com/nonename1138/dsh-Go/actions/runs/51793941569),
+job 160121493438, passed SDK, AAPT2, dependencies and real KVM prebuild
+checks. Its baseline APK build then failed on the three calls to
+`debugPrintSynchronously` in the synthetic entrypoint; there was no APK,
+emulator boot, benchmark, or candidate build. In pinned Flutter 3.47.7
+framework revision `abaf9c523780a608bd46686fd5e53740a07077f8`, this function
+is exported by `package:flutter/foundation.dart`, but not by the public
+material/widgets barrel imports used in the R2 fixture. R3 explicitly
+imports that one symbol; strict analysis also prompted equivalent braces around the existing multiline mounted check. The three synchronous log calls, marker/result
+contract, workload, benchmark, historical refs, platform checks and all
+permissions/production sources are unchanged. The separate test-only
+branch is now `test/platform-4223-android-sqlite-v2`. No actual Android
+performance, storage or behavior finding can be inferred from R2's failure.
