@@ -7,14 +7,37 @@ import subprocess
 import tempfile
 import unittest
 
+from android_launcher import MAIN, LAUNCHER, PACKAGE, ACTIVITY, TARGET
+
 HERE=pathlib.Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location("checker",HERE/"check-picker-result.py")
 checker=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)
 HARNESS="a"*40
 FINGERPRINT="generic/android33/test-fingerprint"
-APP="io.github.ccch1mneyyy.dsh_app"
-ACTIVITY=APP+".MainActivity"
+APP=PACKAGE
+COMPONENT=APP+"/"+ACTIVITY
+TARGET_COMPONENT=APP+"/"+TARGET
+APK=dict(package=APP,activity=ACTIVITY,target=TARGET,kind="activity-alias",component=COMPONENT)
+INSTALLED=dict(package=APP,activity=ACTIVITY,target=TARGET,component=COMPONENT,uid="10123")
+XMLTREE=f'''N: android=http://schemas.android.com/apk/res/android (line=1)
+  E: manifest (line=1)
+    A: package="{APP}" (Raw: "{APP}")
+      E: application (line=2)
+          E: activity (line=3)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)=".MainActivity" (Raw: ".MainActivity")
+            A: http://schemas.android.com/apk/res/android:exported(0x01010010)=true
+          E: activity-alias (line=4)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)=".LauncherMist" (Raw: ".LauncherMist")
+            A: http://schemas.android.com/apk/res/android:enabled(0x0101000e)=true
+            A: http://schemas.android.com/apk/res/android:exported(0x01010010)=true
+            A: http://schemas.android.com/apk/res/android:targetActivity(0x01010202)=".MainActivity" (Raw: ".MainActivity")
+              E: intent-filter (line=5)
+                  E: action (line=5)
+                    A: http://schemas.android.com/apk/res/android:name(0x01010003)="{MAIN}" (Raw: "{MAIN}")
+                  E: category (line=6)
+                    A: http://schemas.android.com/apk/res/android:name(0x01010003)="{LAUNCHER}" (Raw: "{LAUNCHER}")'''
+def fmt_fields(data): return "\n".join(f"{k}={v}" for k,v in data.items())
 UID=10123
 PICKER="com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity"
 DOCUMENTS="com.android.documentsui/com.android.documentsui.picker.PickActivity"
@@ -24,16 +47,23 @@ def fixture(root,variant):
     source,tree=checker.SOURCES[variant]
     expected=checker.GET if variant=="base" else checker.PICK
     component=DOCUMENTS if variant=="base" else PICKER
+    launch_count=0
     def item(case,result,cancel=False):
+        nonlocal launch_count
+        launch_count+=1
+        prefix=f"app-launch-{launch_count}-{case}"
+        (root/(prefix+".txt")).write_text(f"Starting: Intent {{ act={MAIN} cat=[{LAUNCHER}] cmp={APP}/.LauncherMist }}\nStatus: ok\nLaunchState: COLD\nActivity: {APP}/.MainActivity\nComplete\n")
+        (root/(prefix+"-foreground.txt")).write_text(APP+"/.LauncherMist\n")
+        launch=dict(index=launch_count,requested_component=COMPONENT,started_component=TARGET_COMPONENT,resumed_component=COMPONENT)
         result["result_marker"]=f"RETRO_PICKER|{case}|result|count={result['count']}|colors={result['colors']}"
         return {"case":case,"action":expected,"resolved_component":component,
                 "visible_component":component,"native_start_uid":UID,
-                "matching_start_count":1,"start_marker":f"RETRO_PICKER|{case}|start",
+                "matching_start_count":1,"start_marker":f"RETRO_PICKER|{case}|start","launch":launch,
                 ("cancel_result" if cancel else "result"):result}
     routed=[item(case,{"count":0,"colors":"none"},True) for case in ["multi","one","forum"]]
     selected=[] if variant=="base" else [item("multi",{"count":2,"colors":"red,blue"}),item("one",{"count":1,"colors":"red"})]
     report=dict(source=source,variant=variant,api=33,abi="x86_64",expected_app_action=expected,
-                serial="emulator-5554",package=APP,activity=ACTIVITY,probe_contract="native-picker-v5",
+                serial="emulator-5554",package=APP,activity=ACTIVITY,target=TARGET,probe_contract="native-picker-v6",
                 scope=checker.SCOPE,app_uid=UID,fingerprint=FINGERPRINT,os_visual_picker_resolution=PICKER,
                 route=routed,selection=selected,route_status="verified",verdict="verified",
                 app_visual_contract_met=(variant=="fixed"),baseline_legacy_action_observed=(variant=="base"),
@@ -42,6 +72,7 @@ def fixture(root,variant):
         "source.txt":source,"source-tree.txt":tree,"harness.txt":HARNESS,
         "harness-sha256.txt":"synthetic shared fixture hash only",
         "probe-sha256.txt":checker.DART_SHA+"  lib/dev/retro_gallery_probe.dart",
+        "source-launcher-sha256.txt":"a47cc95452bc5dc085c3bf3243fc5242857e808e667c0555d890c96d9ec99677  source/app/android/app/src/main/AndroidManifest.xml\n227b09a0a5fc7395b9c5f8143ee75df732e8e0eb95b4052e3af2f0ed2911cfa4  source/app/android/app/build.gradle.kts",
         "apk-sha256.txt":"a"*64+"  app.apk","pubspec-lock-sha256.txt":"b"*64+"  pubspec.lock",
         "system-image.txt":"Pkg.Revision=2\nAndroidVersion.ApiLevel=33\nSystemImage.Abi=x86_64",
         "kvm-provisioning.txt":"provisioning=added_only_kvm\nrunner_uid=1001\nrunner_gid=1001\noriginal_groups=4,100,1001\nexpected_groups=4,100,993,1001\ndevice_identity_mode_unchanged=7:641:a:e8:0:993:660",
@@ -54,7 +85,14 @@ def fixture(root,variant):
             "check=after_boot\nlaunched_executable=qemu/linux-x86_64/qemu-system-x86_64-headless\nlaunched_process_verified_uid=1001\nlaunched_process_verified_gid=1001\nlaunched_process_groups=4,100,993,1001",
         "boot-progress.txt":"\n".join(checker.PHASES),
         "boot-platform.txt":"serial=emulator-5554\nboot_completed=1\napi=33\nabi=x86_64\nfingerprint="+FINGERPRINT,
-        "apk-package.txt":"package="+APP+"\nactivity="+ACTIVITY,
+        "apk-package.txt":fmt_fields(APK),"scoped-apk-package.txt":fmt_fields(APK),
+        "apk-manifest.xmltree":XMLTREE,"scoped-apk-manifest.xmltree":XMLTREE,
+        "aapt2.txt":"Android Asset Packaging Tool (aapt) 2.20-15087165",
+        "build-aapt2.txt":"Android Asset Packaging Tool (aapt) 2.20-15087165",
+        "scoped-aapt2.txt":"Android Asset Packaging Tool (aapt) 2.20-15087165",
+        "pm-resolve.txt":"priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n"+APP+"/.LauncherMist",
+        "pm-uids.txt":"package:"+APP+" uid:"+str(UID),
+        "installed-launcher.txt":fmt_fields(INSTALLED),
         "install.txt":"Performing Streamed Install\nSuccess",
         "runner-image.txt":"ubuntu24\nsynthetic-matched-version",
         "sdk-tools.txt":"synthetic same SDK paths","emulator-version.txt":"synthetic same emulator",
@@ -116,6 +154,31 @@ class PositiveContract(unittest.TestCase):
     def test_no_install(self):
         (self.fixed/"install.txt").write_text("Failure")
         self.negative("APK not installed")
+    def test_missing_native_launcher_resolution(self):
+        (self.fixed/"pm-resolve.txt").unlink();self.negative("no actual installed resolution")
+    def test_wrong_installed_alias(self):
+        p=self.fixed/"pm-resolve.txt";p.write_text(APP+"/.MainActivity\n");self.negative("bypass to main Activity")
+    def test_disabled_compiled_alias(self):
+        for name in ("apk-manifest.xmltree","scoped-apk-manifest.xmltree"):
+            p=self.fixed/name;p.write_text(p.read_text().replace("enabled(0x0101000e)=true","enabled(0x0101000e)=false"))
+        self.negative("disabled compiled alias")
+    def test_differing_compiled_xml(self):
+        (self.fixed/"scoped-apk-manifest.xmltree").write_text(XMLTREE+"\nN: unrelated=test (line=1)\n")
+        self.negative("changed APK manifest across build/boot")
+    def test_false_installed_uid(self):
+        (self.fixed/"pm-uids.txt").write_text("package:"+APP+" uid:10124\n")
+        self.negative("different PackageManager UID")
+    def test_wrong_native_launch(self):
+        p=self.fixed/"app-launch-1-multi.txt";p.write_text(p.read_text().replace("cmp="+APP+"/.LauncherMist","cmp="+APP+"/.MainActivity"))
+        self.negative("native start bypassed resolved alias")
+    def test_missing_native_launch(self):
+        (self.fixed/"app-launch-5-one.txt").unlink();self.negative("missing native start before selection")
+    def test_wrong_native_foreground(self):
+        (self.fixed/"app-launch-1-multi-foreground.txt").write_text("com.android.settings/.Settings\n")
+        self.negative("wrong resumed foreground")
+    def test_wrong_aapt2_stage(self):
+        (self.fixed/"scoped-aapt2.txt").write_text("other AAPT2")
+        self.negative("wrong Android SDK parser")
     def test_route_missing_or_duplicate(self):
         self.report["route"][2]=self.report["route"][1];self.write();self.negative("duplicate route")
     def test_wrong_intent(self):

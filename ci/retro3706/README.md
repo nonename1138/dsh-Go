@@ -1,4 +1,4 @@
-# #3706 actual Android emulator route proof (test-only, mandatory native evidence v5)
+# #3706 actual Android emulator route proof (test-only, mandatory native evidence v6)
 Exactly two initial API33 jobs, baseline da15c4d81b3c56b58c070838898fcb7a3df33d73 versus candidate f5919cd7c7bb47929c96c0c248acafcb941ee20d, same AOSP system image package. GitHub standard public ubuntu-24.04 x64 runners only; no paid runner, release, account, secrets, app permission changes, or external issue comments. The probe imports the actual historic app DeviceAttachmentPicker and forumImagePickerProvider and copies only an identical standalone Dart entrypoint into each temporary checkout. No production files or lock changed.
 
 Each case freshly launches the test app. The app-originated intent is captured using Android ActivityTaskManager START and exact app UID; the visible system component and cancel callback are recorded separately. The old Android13 GET_CONTENT can legitimately be resolved by Android's policy to the visual picker; we do not claim old UI red if the visible component is the same. The expected app-originated action is GET_CONTENT on API33 baseline, PICK_IMAGES on API33 fixed; at API36+ both old and new should PICK_IMAGES. The verified baseline is expected to have `app_visual_contract_met=false`, while the verified fixed ref should have `app_visual_contract_met=true`. The baseline may still visually show PhotoPicker; this is not proof of the Redmi UI symptom. No result based on a Dart fake, canned callback, forced system selector, or forced grants.
@@ -105,3 +105,74 @@ predicate can produce new behavior evidence. It is still stock Android
 API33 emulation, not the reporter's Redmi ROM nor real hardware, and a
 baseline visually rerouted by Android into PhotoPicker remains distinct from
 the app-originating GET_CONTENT action. Do not infer API36/37 controls.
+
+## v6 actual packaged/installed launcher correction (test-only)
+
+The v5 run 51790131821, exact harness commit 723d412a64bd0a8c860895e29d170e0e0e2eb9fe,
+built both historical APKs and **actually booted** both stock API33 x86_64
+emulators (same image revision 2 and build fingerprint), verified the normal
+unprivileged QEMU process before/after boot, and reached boot_verified. Both
+44-member artifacts stop there: no installed APK receipt, probe, picker
+intent, or selection. Native job status failed immediately after that phase.
+The v5 parser assumed that aapt dump badging includes a launchable-activity
+line. Both exact historical source manifests instead declare an exported
+.MainActivity **without** a launcher filter, and a single enabled exported
+.LauncherMist activity-alias with MAIN/LAUNCHER targeting that activity;
+the four alternate icon aliases start disabled. The identical relevant
+source manifest SHA-256 is
+a47cc95452bc5dc085c3bf3243fc5242857e808e667c0555d890c96d9ec99677.
+The identical Gradle file SHA-256 is
+227b09a0a5fc7395b9c5f8143ee75df732e8e0eb95b4052e3af2f0ed2911cfa4;
+the expected normal x64 APK package is io.github.ccch1mneyyy.dsh_app.
+
+Using the same official Android Build Tools 37.0.0 AAPT/AAPT2 release, the
+resource-only direct activity control prints the expected badging launcher,
+but a resource-only APK using the historical enabled alias/disabled alternate
+layout produces a package line and **no** launchable-activity line, with
+the official tool reporting success. The old parser consequently exits 1
+with no output. We do not have the v5 APK bytes, so the diagnosis is based
+on its observed phase boundary, original APK parser/source manifests, and
+this reproduced official-tool counterexample, not direct inspection of the
+discarded CI APK.
+
+v6 validates the actual compiled APK via the official sibling
+aapt2 dump xmltree --file AndroidManifest.xml, using the same checked SDK
+root and AAPT2 2.20-15087165 (the exact tool prints its version on stderr,
+so all three stage receipts merge stdout/stderr). The independent gate requires the exact normal
+application ID, one enabled bare MAIN/LAUNCHER entry (not two separate
+intent filters), the expected exported .LauncherMist alias and enabled
+exported .MainActivity target. Unknown or contradictory data fails closed.
+Build-time proof occurs before emulator boot; the refreshed emulator scope
+verifies the built APK bytes and rechecks identical XML and manifest identity
+before ordinary installation. No alternative activity or synthetic default
+can replace the actual packaged launcher.
+
+After ordinary APK installation without permission grants, the real installed
+PackageManager must resolve MAIN/LAUNCHER with package restriction and
+user 0 to that exact alias, and must report the exact installed app UID.
+The probe launches that alias via real am start -W -a MAIN -c LAUNCHER -n
+(after a normal force-stop), never calling MainActivity directly, changing a
+component's enabled state, or modifying profiler/permission/OS policy. Each
+normal launch records its real Starting intent, successful status, started
+Activity (alias or its target as Android reports it), and observed resumed
+alias/target with the actual uniquely visible app probe button. The same
+UID must own the picker START and actual original callback markers.
+Mandatory independent evidence checks re-read and compare the packaged XML
+across stages, installed resolver/UID, real launcher/foreground receipts and
+all original native route/cancel/selection reports; incomplete runs cannot
+turn green.
+
+The 18 checks (13 official AAPT/AAPT2 resource-only fixture methods, one
+real AAPT2 version-stream check, four synthetic PM/launch receipt methods) include normal
+direct and alias layout, wrong/disabled/ambiguous components, target,
+application identity, separate filters/data constraints, definitively
+unrelated resource-valued attributes versus unresolved possible launchers, and wrong/stale
+installed or launched activity/UID. These are parser/receipt tests, not
+device behavior. The 40 synthetic mandatory-evidence contract tests retain
+all 31 prior v5 checks and add launcher evidence negatives. Both historical
+refs, Dart picker fixture (unchanged SHA), toolchain/KVM/nonroot group policy,
+system image, permitted apt transaction, and actual picker semantics are
+unchanged. No release/main or production source changes. A fresh separately
+authorized v6 paired run is required for actual Android picker proof;
+v5 established platform boot only. The original OEM device and API36/37
+remain outside this coverage.

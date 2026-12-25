@@ -104,16 +104,32 @@ test "$(stat -c '%d:%i:%t:%T:%u:%g:%a' /dev/kvm)" = "$expected_device" || blocke
 printf '%s\n' 'serial=emulator-5554' "boot_completed=$boot_completed" "api=$boot_api" "abi=$boot_abi" "fingerprint=$boot_fingerprint" > evidence/boot-platform.txt
 phase boot_verified
 apk=source/app/build/app/outputs/flutter-apk/app-x64-debug.apk
-badging="$("$aapt_path" dump badging "$apk")"
-pkg="$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)"
-activity="$(printf '%s\n' "$badging" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)"
-test -n "$pkg" && test -n "$activity"
-printf '%s\n' "package=$pkg" "activity=$activity" > evidence/apk-package.txt
+# Same package bytes and same SDK sibling confirmed after boot, before install.
+(cd source/app && sha256sum -c ../../evidence/apk-sha256.txt)
+aapt2="$(android_sdk_checked_exe "${aapt_path%/*}/aapt2")"
+"$aapt2" version > evidence/scoped-aapt2.txt 2>&1
+cmp evidence/aapt2.txt evidence/scoped-aapt2.txt
+"$aapt2" dump xmltree --file AndroidManifest.xml "$apk" > evidence/scoped-apk-manifest.xmltree
+cmp evidence/apk-manifest.xmltree evidence/scoped-apk-manifest.xmltree
+/usr/bin/python3 -B harness/ci/retro3706/android_launcher.py manifest evidence/scoped-apk-manifest.xmltree > evidence/scoped-apk-package.txt
+cmp evidence/apk-package.txt evidence/scoped-apk-package.txt
+pkg="$(sed -n 's/^package=//p' evidence/apk-package.txt)"
+activity="$(sed -n 's/^activity=//p' evidence/apk-package.txt)"
+target="$(sed -n 's/^target=//p' evidence/apk-package.txt)"
+test -n "$pkg" && test -n "$activity" && test -n "$target" || blocked 'missing verified packaged launcher identity'
 "$adb_path" -s emulator-5554 install "$apk" </dev/null | tee evidence/install.txt
 tr -d "\r" < evidence/install.txt | grep -Fxq Success
 phase apk_installed
+# Only the actual ordinary installed PackageManager may select the launchable
+# alias. Do not enable/disable components or fall back to direct MainActivity.
+"$adb_path" -s emulator-5554 shell -n cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | tr -d "\r" > evidence/pm-resolve.txt
+"$adb_path" -s emulator-5554 shell -n pm list packages -U --user 0 "$pkg" | tr -d "\r" > evidence/pm-uids.txt
+/usr/bin/python3 -B harness/ci/retro3706/android_launcher.py installed evidence/apk-package.txt evidence/pm-resolve.txt evidence/pm-uids.txt > evidence/installed-launcher.txt
+uid="$(sed -n 's/^uid=//p' evidence/installed-launcher.txt)"
+test -n "$uid" || blocked 'missing installed launcher UID'
+phase launcher_resolved
 # probe.py uses subprocess("adb"), verified above from this process PATH.
 phase probe_started
-/usr/bin/python3 harness/ci/retro3706/probe.py --serial emulator-5554 --package "$pkg" --activity "$activity" --variant "$VARIANT" --api "$API" --source "$SOURCE" --report evidence/result.json </dev/null
+/usr/bin/python3 -B harness/ci/retro3706/probe.py --serial emulator-5554 --package "$pkg" --activity "$activity" --target "$target" --expected-uid "$uid" --variant "$VARIANT" --api "$API" --source "$SOURCE" --report evidence/result.json </dev/null
 test -s evidence/result.json
 phase probe_completed

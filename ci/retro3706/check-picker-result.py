@@ -6,13 +6,15 @@ import json
 import pathlib
 import re
 
+from android_launcher import (manifest_identity, installed_identity, launch_identity, foreground_identity)
+
 GET = "android.intent.action.GET_CONTENT"
 PICK = "android.provider.action.PICK_IMAGES"
 SOURCES = {
     "base": ("da15c4d81b3c56b58c070838898fcb7a3df33d73", "e3147fbf259c3d398ad486ff0bf521f64e7ab213"),
     "fixed": ("f5919cd7c7bb47929c96c0c248acafcb941ee20d", "87e90ee13e3f704cbcbbd13e6c892406ee18d536"),
 }
-PHASES = ["after_exec", "adb_connected", "boot_verified", "apk_installed", "probe_started", "probe_completed"]
+PHASES = ["after_exec", "adb_connected", "boot_verified", "apk_installed", "launcher_resolved", "probe_started", "probe_completed"]
 DART_SHA = "fcc2c7ef48995ca67408aae3f1ee52489e88bcb4e5bfc3fd4da55da4aece2887"
 SCOPE = "synthetic AOSP emulator; no OEM or permission changes"
 COMPONENT = re.compile(r"[A-Za-z0-9_.$]+/[A-Za-z0-9_.$]+")
@@ -106,14 +108,24 @@ def check_payload(value,count,colors,case):
     require(isinstance(value["colors"],str) and value["colors"] in colors,"wrong returned synthetic colors")
     require(value["result_marker"]==f"RETRO_PICKER|{case}|result|count={count}|colors={value['colors']}","missing/mismatched actual synthetic callback marker")
 
-def check_result(report,variant,source,api,boot,apk):
+def check_launch(root, item, index, apk):
+    prefix="app-launch-"+str(index)+"-"+item["case"]
+    started=launch_identity(apk,text(root,prefix+".txt"))
+    resumed=foreground_identity(apk,text(root,prefix+"-foreground.txt"))
+    require(item["launch"]==dict(index=index,requested_component=apk["component"],
+                                 started_component=started,resumed_component=resumed),
+            "actual normal alias launch/foreground receipt mismatch")
+
+def check_result(root,report,variant,source,api,boot,apk,installed):
     require(variant in SOURCES and SOURCES[variant][0]==source and api==33,"unexpected historical subject/API")
-    require(report["probe_contract"]=="native-picker-v5" and report["scope"]==SCOPE,"wrong actual test scope")
+    require(report["probe_contract"]=="native-picker-v6" and report["scope"]==SCOPE,"wrong actual test scope")
     require(report["source"]==source and report["variant"]==variant and type(report["api"]) is int and report["api"]==api,"wrong native result source/variant/API")
     require(report["serial"]=="emulator-5554" and report["abi"]=="x86_64","wrong actual emulator")
-    require(report["package"]==apk["package"] and report["activity"]==apk["activity"],"result not from the built/installed APK")
+    require(report["package"]==apk["package"] and report["activity"]==apk["activity"]
+            and report["target"]==apk["target"],"result not from the built/installed launcher APK")
     require(re.fullmatch(r"[A-Za-z0-9_.]+",report["package"]) and re.fullmatch(r"[A-Za-z0-9_.$]+",report["activity"]),"malformed APK package/activity")
-    require(type(report["app_uid"]) is int and report["app_uid"]>=10000,"test app UID not verified")
+    require(type(report["app_uid"]) is int and report["app_uid"]==int(installed["uid"])
+            and report["app_uid"]>=10000,"test app UID not verified by installed PackageManager")
     require(boot["serial"]==report["serial"] and boot["boot_completed"]=="1" and boot["api"]==str(api)
             and boot["abi"]==report["abi"] and boot["fingerprint"]==report["fingerprint"]
             and isinstance(report["fingerprint"],str) and report["fingerprint"].strip(),"boot/result platform mismatch")
@@ -124,8 +136,9 @@ def check_result(report,variant,source,api,boot,apk):
     require(type(report["app_visual_contract_met"]) is bool and report["app_visual_contract_met"] is (variant=="fixed"),"wrong baseline/fixed visual contract result")
     require(type(report["baseline_legacy_action_observed"]) is bool and report["baseline_legacy_action_observed"] is (variant=="base"),"wrong baseline legacy control")
     require(isinstance(report["route"],list) and len(report["route"])==3,"incomplete/duplicate native cancel routes")
-    for item,case in zip(report["route"],["multi","one","forum"]):
+    for index,(item,case) in enumerate(zip(report["route"],["multi","one","forum"]),1):
         check_route(item,case,expected,report["app_uid"])
+        check_launch(root,item,index,apk)
         check_payload(item["cancel_result"],0,{"none"},case)
     if variant=="base":
         require(report["selection_status"]=="not_requested_for_legacy_control" and report["selection"]==[],"unexpected legacy selection assertion")
@@ -133,8 +146,10 @@ def check_result(report,variant,source,api,boot,apk):
         sel=report["selection"]
         require(report["selection_status"]=="verified" and isinstance(sel,list) and len(sel)==2,"missing actual fixed selection evidence")
         check_route(sel[0],"multi",expected,report["app_uid"])
+        check_launch(root,sel[0],4,apk)
         check_payload(sel[0]["result"],2,{"red,blue","blue,red"},"multi")
         check_route(sel[1],"one",expected,report["app_uid"])
+        check_launch(root,sel[1],5,apk)
         check_payload(sel[1]["result"],1,{"red","blue"},"one")
     return expected
 
@@ -142,6 +157,9 @@ def assess(root,variant,source,api,harness):
     require(source==SOURCES[variant][0] and text(root,"source.txt")==source and text(root,"source-tree.txt")==SOURCES[variant][1],"wrong exact historical source tree")
     require(re.fullmatch(r"[0-9a-f]{40}",harness) and text(root,"harness.txt")==harness,"wrong test-only fixture commit")
     require(text(root,"probe-sha256.txt").split()[0]==DART_SHA,"changed production-adapter Dart fixture")
+    require(text(root,"source-launcher-sha256.txt").splitlines()==[
+        "a47cc95452bc5dc085c3bf3243fc5242857e808e667c0555d890c96d9ec99677  source/app/android/app/src/main/AndroidManifest.xml",
+        "227b09a0a5fc7395b9c5f8143ee75df732e8e0eb95b4052e3af2f0ed2911cfa4  source/app/android/app/build.gradle.kts"],"wrong actual historical Android launcher source")
     require(HEX.fullmatch(text(root,"apk-sha256.txt").split()[0]) and HEX.fullmatch(text(root,"pubspec-lock-sha256.txt").split()[0]),"missing APK or source lock hash")
     image=fields(text(root,"system-image.txt").splitlines())
     require(image=={"Pkg.Revision":"2","AndroidVersion.ApiLevel":"33","SystemImage.Abi":"x86_64"},"unexpected stock Android system image")
@@ -149,13 +167,26 @@ def assess(root,variant,source,api,harness):
     install=text(root,"install.txt")
     require("Success" in install.splitlines() and "Failure" not in install,"actual APK installation not verified")
     boot=fields(text(root,"boot-platform.txt").splitlines())
-    apk=fields(text(root,"apk-package.txt").splitlines())
+    # Recompute both identity receipts from the actual raw compiled APK and
+    # installed PackageManager outputs. A label or claimed activity is not proof.
+    aapt2=text(root,"aapt2.txt")
+    require(aapt2=="Android Asset Packaging Tool (aapt) 2.20-15087165"
+            and aapt2==text(root,"build-aapt2.txt")==text(root,"scoped-aapt2.txt"),"wrong AAPT2 version or stage mismatch")
+    xml=text(root,"apk-manifest.xmltree")
+    require(xml==text(root,"scoped-apk-manifest.xmltree"),"actual built/scoped APK XML differs")
+    apk=manifest_identity(xml)
+    require(apk==fields(text(root,"apk-package.txt").splitlines())
+            ==fields(text(root,"scoped-apk-package.txt").splitlines()),"claimed packaged launcher identity differs")
+    installed=installed_identity(apk,text(root,"pm-resolve.txt"),text(root,"pm-uids.txt"))
+    require(installed==fields(text(root,"installed-launcher.txt").splitlines()),"claimed installed launcher identity differs")
     report=jsonfile(root/"result.json")
-    expected=check_result(report,variant,source,api,boot,apk)
+    expected=check_result(root,report,variant,source,api,boot,apk,installed)
     return {"status":"native_evidence_verified","variant":variant,"source":source,
             "source_tree":SOURCES[variant][1],"harness":harness,"api":api,
             "abi":report["abi"],"fingerprint":report["fingerprint"],"package":report["package"],
-            "activity":report["activity"],"app_uid":report["app_uid"],"app_action":expected,
+            "activity":report["activity"],"target":report["target"],"app_uid":report["app_uid"],"app_action":expected,
+            "packaged_manifest_sha256":hashlib.sha256((root/"apk-manifest.xmltree").read_bytes()).hexdigest(),
+            "installed_component":installed["component"],
             "route_count":len(report["route"]),"selection_count":len(report["selection"]),
             "app_visual_contract_met":report["app_visual_contract_met"],
             "result_sha256":hashlib.sha256((root/"result.json").read_bytes()).hexdigest()}
@@ -167,10 +198,10 @@ def paired(base,fixed,harness):
         require(jsonfile(root/"verified-native-result.json")==receipt,"missing/mismatched independent per-leg receipt")
         reports.append(receipt)
     a,b=reports
-    for key in ("api","abi","fingerprint","package","activity","harness"):
+    for key in ("api","abi","fingerprint","package","activity","target","installed_component","harness"):
         require(a[key]==b[key],"paired platform/fixture mismatch: "+key)
     for filename in ("harness-sha256.txt","system-image.txt","runner-image.txt","sdk-tools.txt",
-                     "emulator-version.txt","flutter.txt","java.txt","aapt.txt","probe-sha256.txt","host-packages-installed.txt"):
+                     "emulator-version.txt","flutter.txt","java.txt","aapt.txt","aapt2.txt","probe-sha256.txt","host-packages-installed.txt"):
         require(text(base,filename)==text(fixed,filename),"paired toolchain/fixture mismatch: "+filename)
     # adb and Gradle receipts include different hosted Linux kernel strings;
     # compare installed actual versions, not unrelated VM kernel identity.

@@ -1,7 +1,7 @@
-name: Isolated Android picker #3706 (mandatory native evidence v5)
+name: Isolated Android picker #3706 (mandatory native evidence v6)
 on:
   push:
-    branches: [test/platform-android-picker-3706-v5]
+    branches: [test/platform-android-picker-3706-v6]
     paths: ['.github/workflows/retro-android-picker-3706.yml', 'ci/retro3706/**']
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   picker:
-    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-android-picker-3706-v5'
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-android-picker-3706-v6'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -45,6 +45,9 @@ jobs:
           git -C harness rev-parse HEAD > evidence/harness.txt
           sha256sum harness/.github/workflows/retro-android-picker-3706.yml harness/ci/retro3706/* > evidence/harness-sha256.txt
           sha256sum source/app/pubspec.lock > evidence/pubspec-lock-sha256.txt
+          sha256sum source/app/android/app/src/main/AndroidManifest.xml source/app/android/app/build.gradle.kts > evidence/source-launcher-sha256.txt
+          grep -Fxq 'a47cc95452bc5dc085c3bf3243fc5242857e808e667c0555d890c96d9ec99677  source/app/android/app/src/main/AndroidManifest.xml' evidence/source-launcher-sha256.txt
+          grep -Fxq '227b09a0a5fc7395b9c5f8143ee75df732e8e0eb95b4052e3af2f0ed2911cfa4  source/app/android/app/build.gradle.kts' evidence/source-launcher-sha256.txt
           printf '%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}" > evidence/runner-image.txt
           test "$(git -C source rev-parse HEAD)" = "$EXPECTED"
           uname -sm | tee evidence/host.txt
@@ -129,6 +132,12 @@ jobs:
           android_sdk_receipt > evidence/sdk-tools.txt
           "$adb_path" version > evidence/adb.txt
           "$aapt_path" version > evidence/aapt.txt
+          aapt2="$(android_sdk_checked_exe "${aapt_path%/*}/aapt2")"
+          "$aapt2" version > evidence/aapt2.txt 2>&1
+          grep -Fxq 'Android Asset Packaging Tool (aapt) 2.20-15087165' evidence/aapt2.txt
+          jar="$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -r "$jar"
+          /usr/bin/python3 -B harness/ci/retro3706/test-launcher.py --aapt "$aapt_path" --aapt2 "$aapt2" --jar "$jar" 2>&1 | tee evidence/launcher-regression.txt
           "$avdmanager_path" list device > evidence/avd-devices.txt
           grep -Eq '^[[:space:]]*id:.*"pixel"[[:space:]]*$' evidence/avd-devices.txt
           test -x "$FLUTTER_ROOT/bin/flutter"
@@ -232,9 +241,16 @@ jobs:
           "$FLUTTER_ROOT/bin/flutter" gen-l10n
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
           "$FLUTTER_ROOT/bin/flutter" build apk --debug --flavor x64 --target-platform android-x64 --target lib/dev/retro_gallery_probe.dart --no-pub
-          git diff --exit-code -- pubspec.lock pubspec.yaml lib/state/attachments.dart lib/media/gallery_picker.dart lib/ui/forum/forum_composer_sheet.dart
+          git diff --exit-code -- pubspec.lock pubspec.yaml android/app/src/main/AndroidManifest.xml android/app/build.gradle.kts lib/state/attachments.dart lib/media/gallery_picker.dart lib/ui/forum/forum_composer_sheet.dart
           test -f build/app/outputs/flutter-apk/app-x64-debug.apk
           sha256sum build/app/outputs/flutter-apk/app-x64-debug.apk > ../../evidence/apk-sha256.txt
+          # Inspect the actual compiled APK before the costly boot. AAPT badging
+          # omits launchable-activity on this historical activity-alias layout.
+          aapt2="$(android_sdk_checked_exe "${aapt_path%/*}/aapt2")"
+          "$aapt2" version > ../../evidence/build-aapt2.txt 2>&1
+          cmp ../../evidence/aapt2.txt ../../evidence/build-aapt2.txt
+          "$aapt2" dump xmltree --file AndroidManifest.xml build/app/outputs/flutter-apk/app-x64-debug.apk > ../../evidence/apk-manifest.xmltree
+          /usr/bin/python3 -B ../../harness/ci/retro3706/android_launcher.py manifest ../../evidence/apk-manifest.xmltree > ../../evidence/apk-package.txt
       - name: Boot normal Android emulator and execute actual picker probe
         env:
           IMAGE: ${{ matrix.image }}
@@ -266,7 +282,7 @@ jobs:
           if-no-files-found: error
   compare:
     needs: picker
-    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-android-picker-3706-v5'
+    if: github.repository == 'nonename1138/dsh-Go' && github.ref == 'refs/heads/test/platform-android-picker-3706-v6'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -12,6 +12,8 @@ import uuid
 import xml.etree.ElementTree as ET
 import zlib
 
+from android_launcher import MAIN, LAUNCHER, fields, launch_identity, foreground_identity
+
 GET = "android.intent.action.GET_CONTENT"
 PICK = "android.provider.action.PICK_IMAGES"
 ACTION = re.compile(r"\bact=(" + re.escape(GET) + "|" + re.escape(PICK) + r")\b")
@@ -48,6 +50,8 @@ def main():
     p.add_argument("--serial", default="emulator-5554", choices=["emulator-5554"])
     p.add_argument("--package", required=True)
     p.add_argument("--activity", required=True)
+    p.add_argument("--target", required=True)
+    p.add_argument("--expected-uid", type=int, required=True)
     p.add_argument("--variant", choices=["base","fixed"], required=True)
     p.add_argument("--api", type=int, choices=[33,36,37], required=True)
     p.add_argument("--source", required=True)
@@ -55,6 +59,8 @@ def main():
     a = p.parse_args()
     assert re.fullmatch(r"[a-zA-Z0-9_.]+", a.package)
     assert re.fullmatch(r"[a-zA-Z0-9_.$]+", a.activity)
+    assert re.fullmatch(r"[a-zA-Z0-9_.$]+", a.target)
+    assert a.expected_uid >= 10000
     assert re.fullmatch(r"[0-9a-f]{40}", a.source)
     def adb(*cmd, timeout=25):
         return run("adb","-s",a.serial,*cmd, timeout=timeout)
@@ -153,8 +159,8 @@ def main():
         return matches[-1] if matches else None
     expected = GET if a.variant=="base" and a.api<36 else PICK
     report = dict(source=a.source,variant=a.variant,api=a.api,expected_app_action=expected,
-                  serial=a.serial,package=a.package,activity=a.activity,
-                  probe_contract="native-picker-v5",route=[],selection=[],
+                  serial=a.serial,package=a.package,activity=a.activity,target=a.target,
+                  probe_contract="native-picker-v6",route=[],selection=[],
                   scope="synthetic AOSP emulator; no OEM or permission changes")
     a.report.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -167,15 +173,39 @@ def main():
         if "No activity found" in support or not components:
             raise Blocked("OS visual picker unavailable or not resolved")
         report["os_visual_picker_resolution"]=components[-1]
-        uids=shell("pm","list","packages","-U",a.package)
+        apk=fields((a.report.parent/"apk-package.txt").read_text(encoding="utf8"))
+        installed=fields((a.report.parent/"installed-launcher.txt").read_text(encoding="utf8"))
+        if (apk["package"],apk["activity"],apk["target"])!=(a.package,a.activity,a.target):
+            raise Blocked("probe arguments differ from compiled launcher")
+        if installed["component"]!=apk["component"] or int(installed["uid"])!=a.expected_uid:
+            raise Blocked("installed launcher receipt differs from probe arguments")
+        uids=shell("pm","list","packages","-U","--user","0",a.package)
         match=re.search(r"^package:"+re.escape(a.package)+r"\s+uid:(\d+)$",uids,re.M)
         if not match: raise Blocked("test APK UID not verified")
         uid=int(match.group(1))
+        if uid != a.expected_uid: raise Blocked("installed app UID changed before probe")
         report["app_uid"]=uid
+        launches=0
         def launch_and_open(case,label):
-            shell("am","force-stop",a.package)
-            shell("am","start","-W","-n",f"{a.package}/{a.activity}")
+            nonlocal launches
+            launches+=1
+            prefix=f"app-launch-{launches}-{case}"
+            shell("am","force-stop","--user","0",a.package)
+            output_path=a.report.parent/(prefix+".txt")
+            try:
+                output=shell("am","start","-W","--user","0","-a",MAIN,"-c",LAUNCHER,"-n",apk["component"])
+            except sp.CalledProcessError as exc:
+                output_path.write_text(exc.stdout or "",encoding="utf8")
+                raise
+            output_path.write_text(output,encoding="utf8")
+            started=launch_identity(apk,output)
             node=poll(lambda:probe_button(label),45)
+            visible=foreground()
+            if visible is None: raise Blocked("no resumed app after verified normal launcher start")
+            resumed=foreground_identity(apk,visible)
+            (a.report.parent/(prefix+"-foreground.txt")).write_text(visible+"\n",encoding="utf8")
+            launch=dict(index=launches,requested_component=apk["component"],
+                        started_component=started,resumed_component=resumed)
             # Dedicated fresh test VM only; no existing device/session/user log.
             adb("logcat","-c")
             click(node)
@@ -183,7 +213,7 @@ def main():
             actual=poll(picker_foreground,25)
             if native["action"]!=expected:
                 raise Blocked(f"unexpected app-originating action: {native['action']}")
-            return {"case":case,**native,"visible_component":actual}
+            return {"case":case,**native,"visible_component":actual,"launch":launch}
         def cancel(case,label):
             observed=launch_and_open(case,label)
             shell("input","keyevent","KEYCODE_BACK")
