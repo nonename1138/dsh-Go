@@ -8,6 +8,7 @@ import '../chat/dsh_ui/dsh_ui_model.dart';
 import '../chat/dsh_ui/dsh_ui_widgets.dart' show DshUiNodeView;
 import '../chat/widgets/chat_card.dart';
 import '../theme/app_icons.dart';
+import 'bot_recorded_table_projection.dart';
 import 'install_card.dart' show dsBotWebOpenerProvider;
 
 class BotRecordedViewCard extends ConsumerWidget {
@@ -55,27 +56,26 @@ Widget? _recorded(Object? raw, int depth, List<int> count) {
       }
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: children);
     case 'table':
-      final columns = raw['columns'], rows = raw['rows'];
-      if (columns is! List ||
-          rows is! List ||
-          columns.isEmpty ||
-          columns.length > DshUiProfile.tableColumns ||
-          rows.length > DshUiProfile.tableRows)
+      final table = RecordedTableProjection.fromJson(
+        raw,
+        maxColumns: DshUiProfile.tableColumns,
+        maxRows: DshUiProfile.tableRows,
+      );
+      if (table == null) return null;
+      final result = dshUiFromJson({
+        'type': 'table',
+        'columns': table.labels,
+        'rows': table.rows,
+      }, profile: DshUiProfile.panel);
+      if (result is! DshUiParsed) return null;
+      final root = result.view.root;
+      if (root is DshUiEmpty && table.rows.isEmpty) return DshUiNodeView(node: root);
+      if (root is! DshUiTable ||
+          root.truncation != null ||
+          !table.matches(root.columns.map((column) => column.label).toList(), root.rows)) {
         return null;
-      final labels = <String>[];
-      for (final col in columns) {
-        final label = col is Map ? col['label'] ?? col['key'] : col;
-        if (label is! String || (col is Map && col.containsKey('format'))) return null;
-        labels.add(label);
       }
-      for (final row in rows) {
-        if (row is! List ||
-            row.length != labels.length ||
-            row.any((v) => v != null && v is! String && v is! num && v is! bool))
-          return null;
-      }
-      final result = dshUiFromJson({'type': 'table', 'columns': labels, 'rows': rows}, profile: DshUiProfile.panel);
-      return result is DshUiParsed ? DshUiNodeView(node: result.view.root) : null;
+      return DshUiNodeView(node: root);
   }
   return null;
 }
